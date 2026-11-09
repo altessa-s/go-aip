@@ -13,4 +13,7 @@ useDefault = true
 
 [allowlist]
 description = "Verified synthetic fixtures and documentation placeholders"
-regexes = []
+# Documentation example of a relative resource name (the resourcename.FullName doc comment), not a key.
+regexes = [
+    '''^publishers/123$''',
+]
