@@ -22,9 +22,9 @@ import (
 // LEAF fields, spelled by declared names, ordered by the declaration of their
 // top-level field ([FromSetFields] reduced to leaves). A leaf that covers a
 // skipped path (a skip inside a well-known type, such as
-// "scheduled_at.seconds") is left out whole. Presence follows
-// protoreflect: zero scalars, false, empty lists and unset messages are not
-// populated.
+// "scheduled_at.seconds") is left out whole. Presence follows protobuf
+// reflection. For implicit-presence float and double fields, negative zero
+// is populated and positive zero is absent.
 //
 // A singular message field is descended into, so a request that sets only
 // filters.keywords implies "filters.keywords" and keeps the other filters; a
