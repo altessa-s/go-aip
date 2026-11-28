@@ -242,25 +242,9 @@ func (l *ListEngine[T]) List(ctx context.Context, subject string, req listing.Re
 	qctx, cancel := corecontext.WithMaxTimeout(ctx, l.opts.maxTime)
 	defer cancel()
 
-	if err = l.tx.acquire(qctx); err != nil {
-		return page.Page[T]{}, l.mapError(ctx, qctx, err, p.query.Filter != nil)
-	}
-
-	defer l.tx.release()
-
-	rows, err := l.q.QueryContext(qctx, query, args...)
+	items, last, hasMore, err := l.queryPage(ctx, qctx, query, args, p)
 	if err != nil {
-		return page.Page[T]{}, l.mapError(ctx, qctx, err, q.Filter != nil)
-	}
-	defer func() { _ = rows.Close() }()
-
-	items, last, hasMore, err := l.scanPage(rows, plan.keys, q.Size)
-	if err != nil {
-		return page.Page[T]{}, l.scanError(ctx, qctx, err, q.Filter != nil)
-	}
-
-	if err = rows.Err(); err != nil {
-		return page.Page[T]{}, l.mapError(ctx, qctx, err, q.Filter != nil)
+		return page.Page[T]{}, err
 	}
 
 	out := page.Page[T]{Items: items}
@@ -278,6 +262,34 @@ func (l *ListEngine[T]) List(ctx context.Context, subject string, req listing.Re
 	}
 
 	return out, nil
+}
+
+// queryPage holds the transaction coordinator until the rows are closed.
+func (l *ListEngine[T]) queryPage(ctx, qctx context.Context, query string, args []any, p preparedList) ([]T, pagetoken.Position, bool, error) {
+	filtered := p.query.Filter != nil
+	if err := l.tx.acquire(qctx); err != nil {
+		return nil, pagetoken.Position{}, false, l.mapError(ctx, qctx, err, filtered)
+	}
+
+	defer l.tx.release()
+
+	rows, err := l.q.QueryContext(qctx, query, args...)
+	if err != nil {
+		return nil, pagetoken.Position{}, false, l.mapError(ctx, qctx, err, filtered)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	items, last, hasMore, err := l.scanPage(rows, p.plan.keys, p.query.Size)
+	if err != nil {
+		return nil, pagetoken.Position{}, false, l.scanError(ctx, qctx, err, filtered)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, pagetoken.Position{}, false, l.mapError(ctx, qctx, err, filtered)
+	}
+
+	return items, last, hasMore, nil
 }
 
 // bindings returns the token bindings of a request.
