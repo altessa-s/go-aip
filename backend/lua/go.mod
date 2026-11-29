@@ -6,7 +6,7 @@ toolchain go1.27.4
 
 require (
 	github.com/altessa-s/go-aip v0.1.17
-	github.com/altessa-s/go-atlas-core v0.3.5
+	github.com/altessa-s/go-atlas-core v0.5.0
 	github.com/shopspring/decimal v1.6.0
 	github.com/stretchr/testify v1.12.1
 	github.com/yuin/gopher-lua v1.1.2
