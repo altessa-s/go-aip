@@ -5,6 +5,7 @@
 package behavior
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,10 +23,9 @@ const ReasonRequired = "required field must be set to a non-empty value"
 type Resolve func(protoreflect.FieldDescriptor) []annotations.FieldBehavior
 
 // IsEmpty reports whether field fd of m holds no value or a falsy one, the
-// values AIP-203 does not accept for a REQUIRED field: an unset field (proto
-// presence where the field tracks it), the zero value of a scalar or enum
-// (empty string or bytes, 0, false, the zero enum value) whether or not the
-// field tracks presence, an empty repeated or map field and an unset message.
+// values AIP-203 does not accept for a REQUIRED field: an unset field, an empty
+// repeated or map field, or a scalar zero value (empty string or bytes, false,
+// integer or enum zero, or positive floating-point zero).
 // A set message counts as non-empty even when none of its own fields is set.
 // A nil m holds nothing.
 func IsEmpty(m protoreflect.Message, fd protoreflect.FieldDescriptor) bool {
@@ -59,7 +59,7 @@ func IsEmpty(m protoreflect.Message, fd protoreflect.FieldDescriptor) bool {
 	case protoreflect.Uint32Kind, protoreflect.Fixed32Kind, protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
 		return v.Uint() == 0
 	case protoreflect.FloatKind, protoreflect.DoubleKind:
-		return v.Float() == 0
+		return math.Float64bits(v.Float()) == 0
 	default:
 		return false
 	}
