@@ -18,6 +18,9 @@
 // preserving routing identities and unverified protected input under the configured policy. Merge and MergePaths copy the fields
 // of update paths in a read-modify-write, and Patch runs the whole read-modify-write with an optional
 // AIP-154 etag precondition (Int64Precondition, TagPrecondition), allow_missing and AIP-163 validate_only.
+// [WithWriteNormalizer] lets [Patch.Run] normalize eligible populated strings in the effective mask and [Plan.Secret] values
+// after checking the original caller values. An allow_missing create ignores the mask and normalizes eligible populated
+// strings throughout the planned resource after OUTPUT_ONLY clearing. Validate-only runs the same hook.
 //
 // ApplyMask applies the raw update_mask of a request as the client sent it, checks every path on its own (a path another one covers
 // included, which a fieldmask.FieldMask cannot hold) and returns the effective mask to write back to the request.

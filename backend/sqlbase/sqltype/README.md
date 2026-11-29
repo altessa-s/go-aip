@@ -56,9 +56,9 @@ SQL dialect outside this repository implements `Dialect` the same way.
 ## Limits
 
 The checker visits each node once and allocates one `Expr` per node; the filter policy bounds the tree. Nested lists are bounded
-by `MaxArrayDimensions`. `ParseNumber` checks a decimal's exponent before formatting it and the text length before parsing it,
-so an operand such as `1e1000000000` is refused without allocating its digits. `Unwrap` takes at most the given number of
-steps.
+by `MaxArrayDimensions`. `ParseNumber` checks a decimal's exponent before formatting it, the text length before parsing it, and
+rejects text exponents outside `[-10000, 10000]` (counting fractional digits, including zero values), so an operand such as
+`1e1000000000` is refused without allocating its digits. `Unwrap` takes at most the given number of steps.
 
 ## Related packages
 

@@ -174,7 +174,7 @@ func TestSortValue_JSONRoundTrip(t *testing.T) {
 		assert.Equal(t, pos.Keys[i].Class(), back.Keys[i].Class())
 	}
 
-	for _, bad := range []string{`{}`, `{"s":"a","n":1}`, `[]`} {
+	for _, bad := range []string{`{"s":"a","n":1}`, `[]`} {
 		var v pagetoken.SortValue
 		require.Error(t, json.Unmarshal([]byte(bad), &v), bad)
 	}
@@ -394,8 +394,9 @@ func TestSortValue_DecimalRange(t *testing.T) {
 	assert.Equal(t, -1, mustSortValue(t, decimal.New(7, -6176)).Compare(mustSortValue(t, math.SmallestNonzeroFloat64)))
 }
 
-// TestSortValue_ZeroWithExtremeExponent pins that a zero decimal, which Decimal128 stores whatever its exponent, is kept in its
-// stored form: comparing it with an integer, a float or another decimal, and writing it out, takes bounded work.
+// TestSortValue_ZeroWithExtremeExponent pins that a programmatic zero decimal is kept in its stored form (comparing it with an
+// integer, a float or another decimal, and writing it out, takes bounded work), while wire JSON values with exponents within
+// [-10000, 10000] decode cleanly and wire values outside that range are rejected as invalid.
 func TestSortValue_ZeroWithExtremeExponent(t *testing.T) {
 	t.Parallel()
 
@@ -404,10 +405,18 @@ func TestSortValue_ZeroWithExtremeExponent(t *testing.T) {
 		"min exponent": mustSortValue(t, decimal.New(0, math.MinInt32)),
 	}
 
-	for _, text := range []string{`{"d":"0e2147483647"}`, `{"d":"0e-2147483648"}`, `{"d":"-0e2147483647"}`} {
+	for _, text := range []string{`{"d":"0e10000"}`, `{"d":"0e-10000"}`, `{"d":"-0e10000"}`} {
 		var v pagetoken.SortValue
 		require.NoError(t, json.Unmarshal([]byte(text), &v), text)
 		values[text] = v
+	}
+
+	for _, bad := range []string{`{"d":"0e10001"}`, `{"d":"0e-10001"}`, `{"d":"0e2147483647"}`, `{"d":"0e-2147483648"}`, `{"d":"-0e2147483647"}`} {
+		var v pagetoken.SortValue
+
+		err := json.Unmarshal([]byte(bad), &v)
+		require.ErrorIs(t, err, pagetoken.ErrUnsortableValue, bad)
+		require.ErrorContains(t, err, "exponent is out of range", bad)
 	}
 
 	big, err := pagetoken.NewSortValue(decimal.New(1, 6111))

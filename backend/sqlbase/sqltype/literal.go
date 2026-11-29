@@ -6,6 +6,7 @@ package sqltype
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"reflect"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/altessa-s/go-aip/backend/sqlbase"
+	"github.com/altessa-s/go-aip/decimal128"
 	"github.com/altessa-s/go-aip/filter"
 )
 
@@ -178,8 +180,12 @@ func ParseNumber(v any, b Budget) (Number, error) {
 		return Number{}, b.TypeError()
 	}
 
-	d, err := decimal.NewFromString(s)
+	d, exponentOutOfRange, err := decimal128.ParseText(s)
 	if err != nil {
+		if exponentOutOfRange {
+			return Number{}, fmt.Errorf("decimal exponent is out of range: %w", b.TypeError())
+		}
+
 		return Number{}, b.TypeError()
 	}
 

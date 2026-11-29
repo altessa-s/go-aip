@@ -12,6 +12,8 @@ implements it.
 With `WithCurrent(stored)`, an unchanged `IMMUTABLE` or `IDENTIFIER` value is ignored; a different value is an
 `INVALID_ARGUMENT` violation naming the field. Explicit clears, clears through a covering message path, and clears under `*` are changes too.
 An omitted mask selects only populated fields, so omitting a field there does not request a clear.
+For implicit-presence `float` and `double` fields, an omitted mask selects `-0.0` and skips `+0.0`.
+An explicit mask can select either value. For REQUIRED floating-point fields, `-0.0` satisfies the non-empty check and `+0.0` fails it.
 
 Without current state, these values stay in the request for the caller to compare, and their paths are excluded from the effective write mask.
 This applies to direct paths, covering paths, the implied mask and `*`, at every depth. `OUTPUT_ONLY` input is still cleared.
@@ -488,6 +490,12 @@ atomically. Both presets are built on the [etag](../../etag) package (AIP-154):
 refuse an etag sent for a missing resource as `etag.ErrMismatch`), ignores the entire mask, including invalid paths, and passes a copy of the request
 resource without its OUTPUT_ONLY values to `Patch.Create`. Without `Create`, such a request is `ErrInvalidPatch`.
 
+`WithWriteNormalizer` configures a callback on one `Run`. It receives the context and the populated strings
+selected for writing after field-behavior checks, including captured `Plan.Secret` values.
+Edit the `Value` of a `WriteString` to canonicalize its format while preserving validity.
+An `allow_missing` create ignores the mask and normalizes eligible populated strings throughout the planned resource
+after OUTPUT_ONLY clearing. The hook also runs in validate-only mode. See [normalizing write values](../../docs/fieldmask.md#normalizing-write-values).
+
 `WithValidateOnly(true)` is AIP-163's `validate_only` (see [validateonly](../../validateonly)): `Run` performs every step, the precondition, the mask
 checks, the field behaviors and the merge, but calls neither `Save` nor `Create`. It returns the merged resource an update would save, the stored
 resource for an empty mask, or, with `allow_missing`, the request resource without its OUTPUT_ONLY values that `Create` would receive. A validation
@@ -565,6 +573,7 @@ descendants. Unprotected OUTPUT_ONLY descendants of whole collection replacement
 | `WithPathValidationReporter` | `Option`      | nil / unset                             | Observe path validation failures in reporting mode.                                                                    |
 | `WithStrict`                 | `Option`      | false                                   | `ApplyMask` / `Prepare`: check as `ValidateStrict` does (every path enforced, refusals as `*StrictError`).                    |
 | `WithAllowMissing`           | `PatchOption` | false                                   | AIP-134 allow_missing for one `Patch.Run`: create a missing resource with `Patch.Create`.                              |
+| `WithWriteNormalizer`        | `PatchOption` | nil                                     | Normalize the populated strings selected for writing by one `Patch.Run`.                                           |
 | `WithValidateOnly`           | `PatchOption` | false                                   | AIP-163 validate_only for one `Patch.Run`: run every check, skip `Save` and `Create`.                                  |
 
 ## Limits

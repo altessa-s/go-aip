@@ -3,6 +3,10 @@
 
 package update
 
+import (
+	"context"
+)
+
 // PatchOption is a functional option for configuring patchOptions.
 type PatchOption func(o *patchOptions)
 
@@ -26,6 +30,18 @@ func WithAllowMissing(v bool) PatchOption {
 func WithValidateOnly(v bool) PatchOption {
 	return func(o *patchOptions) {
 		o.validateOnly = v
+	}
+}
+
+// WithWriteNormalizer sets an optional callback for the populated string
+// values selected for writing by [Patch.Run]. See [WriteString] for the
+// mutation contract. Validation is not rerun after normalization. Use the
+// callback only for format canonicalization that preserves validity. On
+// failure return the resource-relative path (empty for a resource-wide
+// error) and the cause. Run returns a field error matching INVALID_ARGUMENT.
+func WithWriteNormalizer(v func(context.Context, []WriteString) (path string, err error)) PatchOption {
+	return func(o *patchOptions) {
+		o.writeNormalizer = v
 	}
 }
 

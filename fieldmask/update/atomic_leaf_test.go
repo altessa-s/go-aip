@@ -5,7 +5,6 @@
 package update_test
 
 import (
-	"runtime"
 	"strconv"
 	"testing"
 
@@ -214,19 +213,25 @@ func atomicBranchingDescriptor(t testing.TB, levels int) protoreflect.MessageDes
 // Not parallel: it reads the process-wide allocation counter, which parallel
 // tests would disturb (parallel tests wait until the serial ones are done).
 func TestAtomicProtectedDiscoveryBounded(t *testing.T) { //nolint:paralleltest // see above
-	md := atomicBranchingDescriptor(t, 24)
-	req := dynamicpb.NewMessage(md)
-	req.Mutable(md.Fields().ByName("a"))
+	measure := func(levels int) uint64 {
+		md := atomicBranchingDescriptor(t, levels)
+		req := dynamicpb.NewMessage(md)
+		a := md.Fields().ByName("a")
+		req.Mutable(a)
+		opts := atomicNames(a.Message().FullName())
+		mask := &fieldmaskpb.FieldMask{Paths: []string{"*"}}
 
-	var before, after runtime.MemStats
+		var err error
 
-	runtime.GC()
-	runtime.ReadMemStats(&before)
+		allocated := allocatedBytes(func() { _, err = update.ApplyMask(mask, req, opts) })
 
-	_, err := update.ApplyMask(&fieldmaskpb.FieldMask{Paths: []string{"*"}}, req, atomicNames("atomicbranching24.L0"))
+		require.NoError(t, err)
 
-	runtime.ReadMemStats(&after)
+		return allocated
+	}
 
-	require.NoError(t, err)
-	require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(4<<20), "allocated %d bytes", after.TotalAlloc-before.TotalAlloc)
+	// The descriptor graph doubles while the number of possible paths grows
+	// 4096-fold. Allow for graph traversal and some overhead.
+	shallow, deep := measure(12), measure(24)
+	require.Less(t, deep, 4*shallow, "24 levels allocated %d bytes and 12 levels allocated %d", deep, shallow)
 }

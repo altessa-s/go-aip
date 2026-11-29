@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/shopspring/decimal"
+
+	"github.com/altessa-s/go-aip/decimal128"
 )
 
 // ErrUnsortableValue is returned by [NewSortValue] for a value that is not a sortable scalar: nil, a nil pointer, or a value of a
@@ -61,6 +63,8 @@ func (c SortClass) String() string {
 // representation; PositionCodec can normalize, order and encode other scalars
 // using OpaqueSortValue. JSON uses one type tag per scalar, preserving strings,
 // integers, decimals, booleans, floats and timestamps without type inference.
+// The zero SortValue holds no value, such as an SQL NULL key: it orders first
+// and encodes as the empty object.
 //
 // A SortValue is a small inline value: building, copying and comparing a
 // string, integer, float, bool or timestamp allocates nothing. Compare values
@@ -448,7 +452,16 @@ func nonFiniteValue(name string) (float64, bool) {
 	}
 }
 
-// UnmarshalJSON decodes an object with exactly one member, as [SortValue.MarshalJSON] encodes it.
+// emptyObject reports whether data is a JSON object without members.
+func emptyObject(data []byte) bool {
+	var members map[string]json.RawMessage
+
+	return json.Unmarshal(data, &members) == nil && members != nil && len(members) == 0
+}
+
+// UnmarshalJSON decodes an object with exactly one member, as [SortValue.MarshalJSON] encodes it, or the empty object
+// of the zero SortValue. Decimal wire values accept exponents within [-10000, 10000] (decimal.MaxDecodeExponent); values
+// with an out-of-range exponent fail with [ErrUnsortableValue].
 func (v *SortValue) UnmarshalJSON(data []byte) error {
 	var w sortValueJSON
 	if err := json.Unmarshal(data, &w); err != nil {
@@ -463,14 +476,24 @@ func (v *SortValue) UnmarshalJSON(data []byte) error {
 		}
 	}
 
+	if set == 0 && emptyObject(data) {
+		*v = SortValue{}
+
+		return nil
+	}
+
 	if set != 1 {
 		return fmt.Errorf("%w: a sort value holds %d values", ErrUnsortableValue, set)
 	}
 
 	switch {
 	case w.D != nil:
-		d, err := decimal.NewFromString(*w.D)
+		d, exponentOutOfRange, err := decimal128.ParseText(*w.D)
 		if err != nil {
+			if exponentOutOfRange {
+				return fmt.Errorf("%w: decimal exponent is out of range", ErrUnsortableValue)
+			}
+
 			return fmt.Errorf("%w: a malformed decimal", ErrUnsortableValue)
 		}
 

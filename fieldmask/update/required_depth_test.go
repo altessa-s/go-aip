@@ -5,7 +5,6 @@
 package update_test
 
 import (
-	"runtime"
 	"strings"
 	"testing"
 
@@ -58,18 +57,17 @@ func TestRequiredWalkDepthFailsClosed(t *testing.T) { //nolint:paralleltest // s
 		"fieldbehavior.ValidateRequired": func() error { return fieldbehavior.ValidateRequired(deep) },
 	}
 
+	// Some entry points clone the full input. A few clones' worth of
+	// allocations still rule out building every intermediate path.
+	cloneBytes := allocatedBytes(func() { _ = proto.Clone(deep) })
+
 	for name, call := range calls {
-		var before, after runtime.MemStats
+		var err error
 
-		runtime.GC()
-		runtime.ReadMemStats(&before)
-
-		err := call()
-
-		runtime.ReadMemStats(&after)
+		allocated := allocatedBytes(func() { err = call() })
 
 		require.ErrorIs(t, err, fieldbehavior.ErrMaxDepthExceeded, name)
-		require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(4<<20), "%s allocated %d bytes", name, after.TotalAlloc-before.TotalAlloc)
+		require.Less(t, allocated, 4*cloneBytes, "%s allocated %d bytes and an input clone allocated %d", name, allocated, cloneBytes)
 	}
 }
 
