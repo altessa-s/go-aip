@@ -6,7 +6,6 @@ package update_test
 
 import (
 	"errors"
-	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -55,18 +54,17 @@ func TestImpliedMaskOverDeepPayload(t *testing.T) { //nolint:paralleltest // see
 		},
 	}
 
+	// A budget proportional to a full input clone allows linear work while
+	// catching growth from synthesizing paths through the entire payload.
+	cloneBytes := allocatedBytes(func() { _ = proto.Clone(deep) })
+
 	for name, call := range calls {
-		var before, after runtime.MemStats
+		var err error
 
-		runtime.GC()
-		runtime.ReadMemStats(&before)
-
-		err := call()
-
-		runtime.ReadMemStats(&after)
+		allocated := allocatedBytes(func() { err = call() })
 
 		requireDepthRefusal(t, err, name)
-		require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(8<<20), "%s allocated %d bytes", name, after.TotalAlloc-before.TotalAlloc)
+		require.Less(t, allocated, 8*cloneBytes, "%s allocated %d bytes and an input clone allocated %d", name, allocated, cloneBytes)
 	}
 }
 

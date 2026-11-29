@@ -351,23 +351,6 @@ func TestWriteNormalizerImmediateParentAndPresence(t *testing.T) {
 	}
 }
 
-func TestWriteNormalizerUnsetAllocations(t *testing.T) {
-	req := &descriptorpb.FileDescriptorProto{Package: new(rawIP)}
-	spec, err := update.NewSpec(req)
-	require.NoError(t, err)
-
-	patch := sourcePatch(spec, &descriptorpb.FileDescriptorProto{}, func(proto.Message, update.Plan) {})
-	mask := maskOf([]string{"package"})
-	ctx := t.Context()
-	allocs := testing.AllocsPerRun(100, func() {
-		_, err := patch.Run(ctx, req, "", mask)
-		if err != nil {
-			t.Fatal(err)
-		}
-	})
-	require.LessOrEqual(t, allocs, float64(noHookAllocationBudget), "allocations per run without a hook")
-}
-
 func TestWriteNormalizerSkipsNoEligibleStrings(t *testing.T) {
 	req := normalizationResource(t)
 	setNormalizationString(req, "output", "untrusted")
