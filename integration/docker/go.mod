@@ -9,7 +9,7 @@ require (
 	github.com/altessa-s/go-aip v0.2.0
 	github.com/altessa-s/go-aip/backend/clickhouse v0.1.17
 	github.com/altessa-s/go-aip/backend/mariadb v0.1.17
-	github.com/altessa-s/go-aip/backend/mongo v0.1.17
+	github.com/altessa-s/go-aip/backend/mongo v0.2.0
 	github.com/altessa-s/go-aip/backend/postgres v0.1.17
 	github.com/altessa-s/go-aip/backend/sqlbase v0.1.17
 	github.com/altessa-s/go-atlas-core v0.5.0
