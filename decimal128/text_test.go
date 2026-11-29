@@ -23,14 +23,23 @@ func TestParseText(t *testing.T) {
 		malformed   bool
 	}{
 		{text: "1e10000", coefficient: 1, exponent: 10000},
+		{text: "+1e10000", coefficient: 1, exponent: 10000},
 		{text: "1.0e-9999", coefficient: 10, exponent: -10000},
 		{text: "0e-10000", exponent: -10000},
 		{text: "1e10001", outOfRange: true},
 		{text: "1.0e-10000", outOfRange: true},
 		{text: "0e10001", outOfRange: true},
 		{text: "1e\u22122147483649", outOfRange: true},
+		{text: "+1e+2147483648", outOfRange: true},
 		{text: "bad.e2147483648", malformed: true},
 		{text: "1e10001oops", malformed: true},
+		{text: "exceeds MaxDecodeExponent (10000)", malformed: true},
+		{text: ": fractional part too long", malformed: true},
+		{text: "", malformed: true},
+		{text: " 1 ", malformed: true},
+		{text: " 1e2147483648", malformed: true},
+		{text: "e2147483648", malformed: true},
+		{text: ".e2147483648", malformed: true},
 	} {
 		t.Run(tc.text, func(t *testing.T) {
 			t.Parallel()

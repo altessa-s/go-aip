@@ -7,7 +7,7 @@ The package list and the AIP coverage are in the [README](../README.md); the con
 
 | Layer                    | Packages                                                                                                                                           | Role                                                                                                                                                                    |
 |--------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Standard-method helpers  | `apierror`, `batch`, `requestid`, `resourcename`, `state`, `unreachable`, `pagination/page`, `pagination/pagetoken`, `metrics`                     | Leaves: no other go-aip package below them (except internal ones), so a service can use one without linking the DSL stack                                               |
+| Standard-method helpers  | `apierror`, `batch`, `requestid`, `resourcename`, `state`, `unreachable`, `pagination/page`, `pagination/pagetoken`, `metrics`                     | These helpers can use internal packages, and `pagination/pagetoken` imports the leaf package `decimal128`. Services can use any helper without linking the DSL stack. |
 | Protobuf message helpers | `fieldinfo`, `fieldbehavior`, `etag`, `fieldmask` (`update`, `extract`), `validateonly`                                                            | Checks and updates of protobuf messages driven by descriptors and annotations                                                                                           |
 | Request DSLs (core)      | `fieldpolicy`, `decimal128`, `filter` (+ `parser`, `evaluator`, `functions`, `regexanchor`), `orderby`, `projection` (+ `protopath`), `softdelete` | The AST, the policies, the limits, the translator contracts (ports) and the errors of `filter`, `order_by` and read masks, the decimal128 range of decimals; no backend |
 | Listing contract         | `listing`, `listing/evaluation`                                                                                                                    | The immutable list schema and profile, the `listing.Engine` contract and the portable proto3 evaluator profile                                                          |
@@ -134,6 +134,7 @@ flowchart TB
   listing_evaluation --> listing
   orderby --> fieldpolicy
   orderby --> metrics
+  pagination_pagetoken --> decimal128
   projection --> fieldpolicy
   projection --> metrics
   projection_protopath --> projection
