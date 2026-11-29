@@ -107,8 +107,9 @@ source spelling — the parser keeps the text of a float literal (`LiteralNode.T
 `1.00000000000000001` stays 1.00000000000000001 and never matches 1. Decimal strings (`price >= "12345678901234567.89"`) are accepted too. A float64
 that comes from elsewhere (a custom function, a float data value) is read as its shortest round-trip decimal and only with at most 15 significant
 digits (`filter.MaxExactFloatDigits`). The default decimal parser bounds input to 8192 bytes (`filter.MaxDecimalStringLength`), coefficients to 4096
-bits (`decimal128.MaxCoefficientBits`), and normalized nonzero exponents to -16383..16383. It normalizes zero and trailing zeros before comparison;
-invalid inputs return `ErrFieldTypeMismatch`. These are work bounds, independent of Decimal128. `filter.WithDecimalParser` replaces conversion
+bits (`decimal128.MaxCoefficientBits`), parsed text exponents to -10000..10000 (counting fractional digits, including zero values), and
+normalized nonzero exponents on programmatic `decimal.Decimal` values to -16383..16383. It normalizes zero and trailing zeros before comparison;
+invalid inputs (including out-of-range exponents) return `ErrFieldTypeMismatch`. These are work bounds, independent of Decimal128. `filter.WithDecimalParser` replaces conversion
 consistently for comparisons and membership. MongoDB encoding separately requires Decimal128 representability (34 significant digits,
 exponent -6176..6111).
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/altessa-s/go-atlas-core/encoding/keys"
 
+	"github.com/altessa-s/go-aip/decimal128"
 	"github.com/altessa-s/go-aip/filter"
 
 	coreerrs "github.com/altessa-s/go-atlas-core/errors"
@@ -147,9 +148,13 @@ func normalizeScope(v any, k Kind, precision time.Duration) (any, error) {
 		}
 
 		if x, ok := v.(string); ok {
-			d, err := decimal.NewFromString(x)
+			d, exponentOutOfRange, err := decimal128.ParseText(x)
 			if err == nil {
 				return d.String(), nil
+			}
+
+			if exponentOutOfRange {
+				return nil, fmt.Errorf("decimal exponent is out of range")
 			}
 		}
 	default:

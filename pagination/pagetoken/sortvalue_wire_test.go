@@ -135,6 +135,35 @@ func TestSortValueValid(t *testing.T) {
 	}
 }
 
+// TestZeroSortValueWire checks a key without a value, such as an SQL NULL, round-trips through a position as the empty
+// object, while a member without a value stays invalid.
+func TestZeroSortValueWire(t *testing.T) {
+	t.Parallel()
+
+	name, err := pagetoken.NewSortValue("a")
+	require.NoError(t, err)
+	id, err := pagetoken.NewSortValue(int64(7))
+	require.NoError(t, err)
+
+	data, err := json.Marshal(pagetoken.Position{Keys: []pagetoken.SortValue{{}, name}, ID: id})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"k":[{},{"s":"a"}],"i":{"n":7}}`, string(data))
+
+	var got pagetoken.Position
+	require.NoError(t, json.Unmarshal(data, &got))
+	require.Len(t, got.Keys, 2)
+	require.False(t, got.Keys[0].Valid())
+	require.Zero(t, got.Keys[1].Compare(name))
+	require.Equal(t, -1, got.Keys[0].Compare(name), "the zero value orders first")
+
+	for _, invalid := range []string{`{"s":null}`, `{"x":null,"s":null}`, `null`, `[]`} {
+		var v pagetoken.SortValue
+		require.Error(t, json.Unmarshal([]byte(invalid), &v), invalid)
+	}
+
+	require.ErrorIs(t, json.Unmarshal([]byte(`{"k":[],"i":{}}`), &got), pagetoken.ErrUnsortableValue, "the identity holds a value")
+}
+
 // FuzzSortValueWireMatchesLegacy decodes arbitrary documents with both representations: they must accept and reject the same
 // documents with the same errors, and re-encode an accepted one to the same bytes, which decode again to an equal value.
 func FuzzSortValueWireMatchesLegacy(f *testing.F) {
@@ -148,7 +177,7 @@ func FuzzSortValueWireMatchesLegacy(f *testing.F) {
 	}
 
 	for _, seed := range []string{`{}`, `{"s":null}`, `{"s":"a","n":1}`, `{"x":"NaN"}`, `{"x":"nan"}`, `{"r":"!!"}`, `{"m":[1,-1]}`,
-		`{"m":[-62135596801,0]}`, `{"t":"2026-01-01T00:00:00+03:00"}`, `{"d":"1e-6200"}`, `{"d":"x"}`, `{"n":1.5}`, `{"b":true}`, `null`, `[]`} {
+		`{"m":[-62135596801,0]}`, `{"t":"2026-01-01T00:00:00+03:00"}`, `{"d":"1e-6200"}`, `{"d":"1e10000"}`, `{"d":"1e10001"}`, `{"d":"x"}`, `{"n":1.5}`, `{"b":true}`, `null`, `[]`} {
 		f.Add([]byte(seed))
 	}
 
@@ -160,9 +189,28 @@ func FuzzSortValueWireMatchesLegacy(f *testing.F) {
 
 		legacyErr := json.Unmarshal(data, &legacy)
 		currentErr := json.Unmarshal(data, &current)
+
+		if currentErr == nil && !current.Valid() {
+			// The empty object is the zero SortValue, which the legacy form refused.
+			require.Error(t, legacyErr)
+
+			got, err := json.Marshal(current)
+			require.NoError(t, err)
+			require.JSONEq(t, `{}`, string(got))
+
+			return
+		}
+
 		require.Equal(t, legacyErr == nil, currentErr == nil, "legacy: %v, current: %v", legacyErr, currentErr)
 
 		if currentErr != nil {
+			if strings.Contains(currentErr.Error(), "exponent is out of range") {
+				require.ErrorIs(t, legacyErr, pagetoken.ErrUnsortableValue)
+				require.ErrorIs(t, currentErr, pagetoken.ErrUnsortableValue)
+
+				return
+			}
+
 			// encoding/json names the decoded type; only the oracle's type name differs.
 			want := strings.NewReplacer("pagetoken_test.legacySortValueJSON", "pagetoken.sortValueJSON",
 				"legacySortValueJSON", "sortValueJSON").Replace(legacyErr.Error())
@@ -188,8 +236,8 @@ func FuzzSortValueWireMatchesLegacy(f *testing.F) {
 	})
 }
 
-// FuzzSortValueEncodingMatchesLegacy encodes scalars of every built-in class with both representations: the bytes must agree and
-// decode back to an equal value.
+// FuzzSortValueEncodingMatchesLegacy checks that supported scalars retain their wire bytes
+// and round-trip, and that decimals outside the wire exponent range fail to encode.
 func FuzzSortValueEncodingMatchesLegacy(f *testing.F) {
 	f.Add("a", int64(1), 1.5, true, int64(0), int64(0), int64(125), int32(-2))
 	f.Add("\xff", int64(math.MinInt64), math.Inf(-1), false, int64(-62135596801), int64(999999999), int64(-7), int32(6111))
@@ -204,6 +252,13 @@ func FuzzSortValueEncodingMatchesLegacy(f *testing.F) {
 			require.True(t, current.Valid())
 
 			got, currentErr := json.Marshal(current)
+			if d, isDec := raw.(decimal.Decimal); isDec && !d.IsZero() &&
+				(int(d.Exponent()) > decimal.MaxDecodeExponent || int(d.Exponent()) < -decimal.MaxDecodeExponent) {
+				require.ErrorIs(t, currentErr, pagetoken.ErrUnsortableValue)
+
+				continue
+			}
+
 			want, legacyErr := json.Marshal(legacyFrom(raw))
 			require.Equal(t, legacyErr == nil, currentErr == nil, "legacy: %v, current: %v", legacyErr, currentErr)
 

@@ -11,11 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shopspring/decimal"
-
 	"github.com/altessa-s/go-atlas-core/encoding/keys"
 
 	"github.com/altessa-s/go-aip/apierror"
+	"github.com/altessa-s/go-aip/decimal128"
 	"github.com/altessa-s/go-aip/filter"
 	"github.com/altessa-s/go-aip/listing"
 	"github.com/altessa-s/go-aip/pagination/page"
@@ -79,6 +78,12 @@ func (l *ListEngine[T]) validateOrder(order listing.Order) ([]ListOrderKey, erro
 		return nil, l.schema.FormatError(listing.FieldOrderBy, "id may only appear as the last sort key", listing.ErrInvalidSchema)
 	}
 
+	if _, ok := l.opts.dialect.(ListNullableSortDialect); !ok {
+		if name := nullableKey(l.schema, order); name != "" {
+			return nil, l.schema.FormatError(listing.FieldOrderBy, "cannot sort on "+name, listing.ErrInvalidSchema)
+		}
+	}
+
 	seenColumns := map[string]bool{}
 
 	for _, key := range l.opts.scopeKeys {
@@ -117,7 +122,7 @@ func (l *ListEngine[T]) buildSelect(keysOrder []ListOrderKey) *listPlan {
 	}
 
 	sel.WriteString(" FROM ")
-	sel.WriteString(l.quotedTable)
+	sel.WriteString(l.from)
 	sel.WriteString(" AS ")
 	sel.WriteString(alias)
 	sel.WriteString(" WHERE ")
@@ -134,12 +139,8 @@ func (l *ListEngine[T]) buildSelect(keysOrder []ListOrderKey) *listPlan {
 		ord.WriteString(alias)
 		ord.WriteByte('.')
 		ord.WriteString(l.quote(k.Column))
-
-		if k.Desc {
-			ord.WriteString(" DESC")
-		} else {
-			ord.WriteString(" ASC")
-		}
+		ord.WriteByte(' ')
+		ord.WriteString(l.direction(k))
 	}
 
 	return &listPlan{keys: keysOrder, selectSQL: sel.String(), orderSQL: ord.String()}
@@ -240,19 +241,9 @@ func (l *ListEngine[T]) List(ctx context.Context, subject string, req listing.Re
 	qctx, cancel := corecontext.WithMaxTimeout(ctx, l.opts.maxTime)
 	defer cancel()
 
-	rows, err := l.q.QueryContext(qctx, query, args...)
+	items, last, hasMore, err := l.queryPage(ctx, qctx, query, args, p)
 	if err != nil {
-		return page.Page[T]{}, l.mapError(ctx, qctx, err, q.Filter != nil)
-	}
-	defer func() { _ = rows.Close() }()
-
-	items, last, hasMore, err := l.scanPage(rows, plan.keys, q.Size)
-	if err != nil {
-		return page.Page[T]{}, l.scanError(ctx, qctx, err, q.Filter != nil)
-	}
-
-	if err = rows.Err(); err != nil {
-		return page.Page[T]{}, l.mapError(ctx, qctx, err, q.Filter != nil)
+		return page.Page[T]{}, err
 	}
 
 	out := page.Page[T]{Items: items}
@@ -270,6 +261,34 @@ func (l *ListEngine[T]) List(ctx context.Context, subject string, req listing.Re
 	}
 
 	return out, nil
+}
+
+// queryPage holds the transaction coordinator until the rows are closed.
+func (l *ListEngine[T]) queryPage(ctx, qctx context.Context, query string, args []any, p preparedList) ([]T, pagetoken.Position, bool, error) {
+	filtered := p.query.Filter != nil
+	if err := l.tx.acquire(qctx); err != nil {
+		return nil, pagetoken.Position{}, false, l.mapError(ctx, qctx, err, filtered)
+	}
+
+	defer l.tx.release()
+
+	rows, err := l.q.QueryContext(qctx, query, args...)
+	if err != nil {
+		return nil, pagetoken.Position{}, false, l.mapError(ctx, qctx, err, filtered)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	items, last, hasMore, err := l.scanPage(rows, p.plan.keys, p.query.Size)
+	if err != nil {
+		return nil, pagetoken.Position{}, false, l.scanError(ctx, qctx, err, filtered)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, pagetoken.Position{}, false, l.mapError(ctx, qctx, err, filtered)
+	}
+
+	return items, last, hasMore, nil
 }
 
 // bindings returns the token bindings of a request.
@@ -350,7 +369,11 @@ func (l *ListEngine[T]) scanPage(rows *sql.Rows, keysOrder []ListOrderKey, size 
 	sinks[0] = sortDestination(keysOrder[n-1].StorageKind)
 
 	for i, k := range keysOrder[:n-1] {
-		sinks[i+1] = sortDestination(k.StorageKind)
+		if k.Field.Presence {
+			sinks[i+1] = nullableSortDestination(k.StorageKind)
+		} else {
+			sinks[i+1] = sortDestination(k.StorageKind)
+		}
 	}
 
 	items := make([]T, 0, size+1)
@@ -425,6 +448,14 @@ func (l *ListEngine[T]) checkRow(dests []any, keysOrder []ListOrderKey) error {
 
 				return coreerrs.Wrap(err, "decode sort key")
 			}
+		case *sql.Null[time.Time]:
+			if !d.Valid {
+				continue
+			}
+
+			if err := l.alignedTimestamp(d.V.UTC()); err != nil {
+				return coreerrs.Wrap(err, "decode sort key")
+			}
 		case *any:
 			if _, err := l.scannedSortValue(dests, keysOrder, i); err != nil {
 				return err
@@ -447,11 +478,19 @@ func (l *ListEngine[T]) scannedSortValue(dests []any, keysOrder []ListOrderKey, 
 	}
 
 	v := deref(dests[i])
+	if v == nil && keysOrder[i-1].Field.Presence {
+		return pagetoken.SortValue{}, nil // NULL orders first
+	}
+
 	if keysOrder[i-1].StorageKind == Numeric {
 		text, _ := v.(string) // a Numeric sort key is scanned as its decimal text
 
-		d, err := decimal.NewFromString(text)
+		d, exponentOutOfRange, err := decimal128.ParseText(text)
 		if err != nil {
+			if exponentOutOfRange {
+				return pagetoken.SortValue{}, coreerrs.Wrap(err, "decode decimal sort key: decimal exponent is out of range")
+			}
+
 			return pagetoken.SortValue{}, coreerrs.Wrap(err, "decode decimal sort key")
 		}
 
@@ -482,5 +521,14 @@ func scannedIdentity(dest any, kind Kind) (any, error) {
 		text = fmt.Sprint(id)
 	}
 
-	return decimal.NewFromString(text)
+	d, exponentOutOfRange, err := decimal128.ParseText(text)
+	if err != nil {
+		if exponentOutOfRange {
+			return nil, coreerrs.Wrap(err, "decode decimal identity: decimal exponent is out of range")
+		}
+
+		return nil, err
+	}
+
+	return d, nil
 }

@@ -10,20 +10,6 @@ import (
 	"github.com/altessa-s/go-aip/internal/behavior"
 )
 
-// isFieldSet checks if a field is considered "set" (non-nil/non-zero).
-func isFieldSet(msg protoreflect.Message, fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-	switch {
-	case fd.IsList():
-		return v.List().Len() > 0
-	case fd.IsMap():
-		return v.Map().Len() > 0
-	case fd.HasPresence(): // For fields with optional/presence
-		return msg.Has(fd)
-	default: // For proto3 scalars without presence - check against zero value
-		return !v.Equal(fd.Default())
-	}
-}
-
 // Full protobuf names of the dynamic well-known types whose subtree is not
 // navigable by the static field-mask schema. Callers use the predicates below
 // to short-circuit recursion into such fields.
@@ -104,15 +90,10 @@ func (b PathBuilder) Build(msg protoreflect.Message, prefix string, paths *[]str
 		return
 	}
 
+	// Range visits populated fields, including implicit-presence negative zero.
 	msg.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-		// If onlySetFields is true, check if the field is set.
-		if onlySetFields && !isFieldSet(msg, fd, v) {
-			return true // Skip this field if it's not set and we only want set fields.
-		}
-
-		// Field is considered for inclusion (either set or we want all fields).
 		path := behavior.JoinPath(prefix, string(fd.Name()))
-		*paths = append(*paths, path) // Changed: append to *paths
+		*paths = append(*paths, path)
 
 		// Handle nested structures recursively
 		switch {

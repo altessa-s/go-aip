@@ -47,8 +47,10 @@ func TestTranslator_DecimalField(t *testing.T) {
 		{name: "17 digits", expr: `price < 0.30000000000000004`, want: bson.M{"price": bson.M{"$lt": d128(t, "0.30000000000000004")}}},
 		{name: "in list spelling", expr: `price in [1.00000000000000001, 2]`,
 			want: bson.M{"price": bson.M{"$in": []any{d128(t, "1.00000000000000001"), d128(t, "2")}}}},
-		{name: "zero with extreme exponent", expr: `price > "0e-999999999"`, want: bson.M{"price": bson.M{"$gt": d128(t, "0")}}},
-		{name: "unquoted zero with extreme exponent", expr: `price > 0e-999999999`, want: bson.M{"price": bson.M{"$gt": d128(t, "0")}}},
+		{name: "zero with max negative exponent", expr: `price > "0e-10000"`, want: bson.M{"price": bson.M{"$gt": d128(t, "0")}}},
+		{name: "unquoted zero with max negative exponent", expr: `price > 0e-10000`, want: bson.M{"price": bson.M{"$gt": d128(t, "0")}}},
+		{name: "zero with max positive exponent", expr: `price > "0e10000"`, want: bson.M{"price": bson.M{"$gt": d128(t, "0")}}},
+		{name: "unquoted zero with max positive exponent", expr: `price > 0e10000`, want: bson.M{"price": bson.M{"$gt": d128(t, "0")}}},
 		{name: "float underflow kept exact", expr: `price > 1e-400`, want: bson.M{"price": bson.M{"$gt": d128(t, "1e-400")}}},
 	}
 	for _, tc := range tests {
@@ -67,24 +69,42 @@ func TestTranslator_DecimalFieldRejects(t *testing.T) {
 	// A FilterTranslator is not safe for concurrent use: each parallel subtest builds its own.
 	opts := []any{filter.WithFieldTypes(map[string]filter.FieldKind{"price": filter.FieldKindDecimal})}
 
-	for _, expr := range []string{
-		`price > 0.1234567890123456789012345678901234567`, // more than 34 significant digits
-		`price > "0e"`,
-		`price > 1e-999999999`,
-		`price > "1e999999999"`,
-		`price == 1e-2147483649`,
-		`price in [1, 1e-2147483649]`,
-		`price == "1e-2147483649"`,
-		`price == "1e2147483648"`,
-		`price > "abc"`,
-		`price > true`,
-		`price in [1, "x"]`,
-		`price > "1e7000"`,
+	for _, tc := range []struct {
+		expr      string
+		wantSub   string
+		rejectSub string
+	}{
+		{expr: `price > 0.1234567890123456789012345678901234567`}, // more than 34 significant digits
+		{expr: `price > "0e"`},
+		{expr: `price > "0e-999999999"`, wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{expr: `price > 0e-999999999`, wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{expr: `price > "0e999999999"`, wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{expr: `price > 0e999999999`, wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{expr: `price > "0e-10001"`, wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{expr: `price > 0e-10001`, wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{expr: `price > 1e-999999999`, wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{expr: `price > "1e999999999"`, wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{expr: `price == 1e-2147483649`, wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{expr: `price in [1, 1e-2147483649]`, wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{expr: `price == "1e-2147483649"`, wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{expr: `price == "1e2147483648"`, wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{expr: `price > "abc"`},
+		{expr: `price > true`},
+		{expr: `price in [1, "x"]`},
+		{expr: `price > "1e7000"`},
 	} {
-		t.Run(expr, func(t *testing.T) {
+		t.Run(tc.expr, func(t *testing.T) {
 			t.Parallel()
-			_, err := mustTranslator(t, opts...).Translate(filtertest.MustParseFilter(t, expr))
+			_, err := mustTranslator(t, opts...).Translate(filtertest.MustParseFilter(t, tc.expr))
 			require.ErrorIs(t, err, filter.ErrFieldTypeMismatch)
+
+			if tc.wantSub != "" {
+				require.ErrorContains(t, err, tc.wantSub)
+			}
+
+			if tc.rejectSub != "" {
+				require.NotContains(t, err.Error(), tc.rejectSub)
+			}
 		})
 	}
 }

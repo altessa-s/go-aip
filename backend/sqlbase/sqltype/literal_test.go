@@ -76,6 +76,7 @@ func TestParseNumber(t *testing.T) {
 		want    string
 		special int
 		err     error
+		wantSub string
 	}{
 		{name: "number", value: sqltype.Number{Special: sqltype.NaN}, special: sqltype.NaN},
 		{name: "decimal", value: decimal.RequireFromString("12.50"), want: "12.5"},
@@ -91,13 +92,19 @@ func TestParseNumber(t *testing.T) {
 		{name: "infinity", value: "+Infinity", special: sqltype.PositiveInfinity},
 		{name: "inf", value: "inf", special: sqltype.PositiveInfinity},
 		{name: "negative infinity", value: "-inf", special: sqltype.NegativeInfinity},
+		{name: "max positive exponent", value: "1e10000", want: decimal.New(1, 10000).String()},
+		{name: "max negative exponent", value: "1e-10000", want: decimal.New(1, -10000).String()},
+		{name: "zero max negative exponent", value: "0e-10000", want: "0"},
 		{name: "not a number", value: "x", err: errType},
 		{name: "unsupported type", value: true, err: errType},
 		{name: "nil", value: nil, err: errType},
 		{name: "decimal exponent too large", value: decimal.New(1, sqltype.MaxIntegerDigits+1), err: errType},
 		{name: "decimal exponent too small", value: decimal.New(1, -sqltype.MaxFractionDigits-1), err: errType},
-		{name: "too many integer digits", value: "1e131072", err: errType},
-		{name: "too many fraction digits", value: "1e-16384", err: errType},
+		{name: "too many integer digits", value: "1e131072", err: errType, wantSub: "exponent is out of range"},
+		{name: "too many fraction digits", value: "1e-16384", err: errType, wantSub: "exponent is out of range"},
+		{name: "exponent above 10000", value: "1e10001", err: errType, wantSub: "exponent is out of range"},
+		{name: "exponent below -10000", value: "1e-10001", err: errType, wantSub: "exponent is out of range"},
+		{name: "zero extreme exponent", value: "0e-999999999", err: errType, wantSub: "exponent is out of range"},
 		{name: "text too long", value: strings.Repeat("1", sqltype.MaxIntegerDigits+sqltype.MaxFractionDigits+33), err: errType},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -106,6 +113,11 @@ func TestParseNumber(t *testing.T) {
 			n, err := sqltype.ParseNumber(tc.value, &budget{left: 1 << 20})
 			if tc.err != nil {
 				require.ErrorIs(t, err, tc.err)
+
+				if tc.wantSub != "" {
+					require.ErrorContains(t, err, tc.wantSub)
+				}
+
 				return
 			}
 

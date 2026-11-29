@@ -37,11 +37,15 @@ const (
 //     [MaxExactFloatDigits] significant digits — a longer one cannot be told apart from its neighbors, so write it as a string;
 //     NaN and infinities are rejected. A float parsed from a filter expression is read from its source spelling instead
 //     ([DecimalOperand]);
-//   - a string in decimal notation ("12.30", "-1e-2"), within the default coefficient budget.
+//   - a string in decimal notation ("12.30", "-1e-2"), within the default coefficient and exponent budgets.
 //
-// Results are normalized (zero as 0, trailing zeros folded into the exponent). Input length, coefficient size and exponents
-// are bounded to limit comparison work independently of database representation. An
-// extreme exponent such as "0e-999999999" can never reach a comparison. Anything else fails with [ErrFieldTypeMismatch].
+// Decimal text inputs use the inclusive default exponent range [-10000, 10000] from decimal.MaxDecodeExponent.
+// The parsed exponent is the written exponent (zero if omitted) minus the number of fractional digits, including trailing
+// zeros. The limit also applies to zero coefficients. Exponents outside that range fail with [ErrFieldTypeMismatch].
+// Results are normalized (zero as 0, trailing zeros
+// folded into the exponent). Input length, coefficient size and normalized nonzero exponents (bounded to [-16383, 16383] on
+// programmatic decimal.Decimal values) are bounded to limit comparison work independently of database representation. Anything
+// else fails with [ErrFieldTypeMismatch].
 func DecimalLiteral(v any) (decimal.Decimal, error) {
 	switch n := v.(type) {
 	case decimal.Decimal:
@@ -65,7 +69,8 @@ func DecimalLiteral(v any) (decimal.Decimal, error) {
 
 // DecimalOperand is [DecimalLiteral] for an operand produced by node: a float literal parsed from an expression is read from its
 // exact source spelling (`1.00000000000000001` stays 1.00000000000000001 although the float it parsed to is 1), bounded like a
-// decimal string; any other node uses v. Translators of [FieldKindDecimal] fields call it with the literal node and its value.
+// decimal string (including the [-10000, 10000] parsed exponent limit); any other node uses v. Translators of [FieldKindDecimal]
+// fields call it with the literal node and its value.
 func DecimalOperand(node Node, v any) (decimal.Decimal, error) {
 	if lit, ok := node.(*LiteralNode); ok && lit.Text != "" {
 		return stringDecimal(lit.Text)
@@ -80,8 +85,13 @@ func stringDecimal(s string) (decimal.Decimal, error) {
 		return decimal.Decimal{}, coreerrs.Wrapf(ErrFieldTypeMismatch, "a %d-byte string is not a decimal number", len(s))
 	}
 
-	d, err := decimal.NewFromString(s)
+	d, exponentOutOfRange, err := decimal128.ParseText(s)
 	if err != nil {
+		if exponentOutOfRange {
+			return decimal.Decimal{}, coreerrs.Wrapf(ErrFieldTypeMismatch,
+				"%q decimal exponent is out of range (must be within [-%d, %d])", s, decimal.MaxDecodeExponent, decimal.MaxDecodeExponent)
+		}
+
 		return decimal.Decimal{}, coreerrs.Wrapf(ErrFieldTypeMismatch, "%q is not a decimal number", s)
 	}
 

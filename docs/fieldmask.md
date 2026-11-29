@@ -45,6 +45,7 @@ sections below cover the `fieldmask` building blocks it uses, which any caller c
 With `WithCurrent(stored)`, an unchanged `IMMUTABLE` or `IDENTIFIER` value is ignored; a different value is an
 `INVALID_ARGUMENT` violation naming the field. Explicit clears, clears through a covering message path, and clears under `*` are changes too.
 An omitted mask selects only populated fields, so omitting a field there does not request a clear.
+For implicit-presence `float` and `double` fields, an omitted mask selects `-0.0` and skips `+0.0`. An explicit mask can select either value.
 
 Without current state, these values stay in the request for the caller to compare, and their paths are excluded from the effective write mask.
 This applies to direct paths, covering paths, the implied mask and `*`, at every depth. `OUTPUT_ONLY` input is still cleared.
@@ -261,6 +262,34 @@ that does not name the stored state is `etag.ErrMismatch` (`coreerrs.ErrConflict
 field. `WithAllowMissing(true)` creates a missing resource with `Patch.Create` after `Precondition.Missing` accepts it. `WithValidateOnly(true)`
 (AIP-163, see [validateonly](validateonly.md)) runs every step but calls neither `Save` nor `Create` and returns the resource the write would
 store; values the store assigns on save (a new etag, an update time) are not computed.
+
+### Normalizing write values
+
+Pass `WithWriteNormalizer` to `Patch.Run` to canonicalize strings before persistence in immediate and deferred updates.
+The hook sees the request context and a batch of `WriteString` values after mask and field-behavior checks. An update supplies
+the populated writable strings selected by the effective mask, plus populated top-level `INPUT_ONLY` strings captured
+for `Plan.Secret`. A populated secret is retained and normalized under an omitted mask, `*`, or any nonempty explicit mask,
+even when the explicit mask omits the secret. An explicitly empty mask writes nothing. An unset secret named by the mask
+produces a clear through `Plan.Secret` and contributes no string to the hook.
+
+Protected and OUTPUT_ONLY values are excluded from update normalization. Protected-field checks compare the original caller
+values with stored state. The hook sees explicitly present empty strings, including optional and active oneof members.
+Unset fields contribute no strings. Repeated string elements and map string values have concrete paths.
+The hook leaves protobuf wrappers such as `google.protobuf.StringValue` opaque because AIP-202 formats apply to protobuf
+string fields. It also leaves Any, FieldMask, Struct, Value, ListValue, Timestamp and Duration opaque. A domain message
+registered with `WithAtomicMessage` is still selected as a whole. Its eligible string fields may be canonicalized within
+that whole-value write.
+
+The callback edits `Value` in place and preserves entry order. Validation and full field-behavior checks are not rerun
+after normalization. Limit edits to format canonicalization that preserves validity. `Patch.Run` rejects empty results
+for REQUIRED singular strings with `ErrBehaviorViolation` and the resource field path. Implicit-presence singular
+strings must also stay nonempty. On callback failure, return the resource-relative path and cause. `Patch.Run` prefixes
+the path with the request's resource field and reports INVALID_ARGUMENT, retaining the cause. An empty path reports the
+error on the resource field itself.
+
+An `allow_missing` create ignores the mask and normalizes eligible populated strings throughout the planned resource after
+OUTPUT_ONLY clearing, including identifiers and fields outside the mask. The hook runs at most once per finalized plan,
+including in `validate_only`. Plans with no eligible strings skip the hook.
 
 ## Path grammar
 
