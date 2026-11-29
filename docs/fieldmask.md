@@ -45,6 +45,7 @@ sections below cover the `fieldmask` building blocks it uses, which any caller c
 With `WithCurrent(stored)`, an unchanged `IMMUTABLE` or `IDENTIFIER` value is ignored; a different value is an
 `INVALID_ARGUMENT` violation naming the field. Explicit clears, clears through a covering message path, and clears under `*` are changes too.
 An omitted mask selects only populated fields, so omitting a field there does not request a clear.
+For implicit-presence `float` and `double` fields, an omitted mask selects `-0.0` and skips `+0.0`. An explicit mask can select either value.
 
 Without current state, these values stay in the request for the caller to compare, and their paths are excluded from the effective write mask.
 This applies to direct paths, covering paths, the implied mask and `*`, at every depth. `OUTPUT_ONLY` input is still cleared.
