@@ -8,7 +8,6 @@ import (
 	"math"
 	"math/big"
 	"strconv"
-	"strings"
 
 	"github.com/shopspring/decimal"
 
@@ -86,9 +85,9 @@ func stringDecimal(s string) (decimal.Decimal, error) {
 		return decimal.Decimal{}, coreerrs.Wrapf(ErrFieldTypeMismatch, "a %d-byte string is not a decimal number", len(s))
 	}
 
-	d, err := decimal.NewFromString(s)
+	d, exponentOutOfRange, err := decimal128.ParseText(s)
 	if err != nil {
-		if isDecimalExponentOutOfRange(s, err) {
+		if exponentOutOfRange {
 			return decimal.Decimal{}, coreerrs.Wrapf(ErrFieldTypeMismatch,
 				"%q decimal exponent is out of range (must be within [-%d, %d])", s, decimal.MaxDecodeExponent, decimal.MaxDecodeExponent)
 		}
@@ -97,57 +96,6 @@ func stringDecimal(s string) (decimal.Decimal, error) {
 	}
 
 	return boundedDecimal(d)
-}
-
-func isDecimalExponentOutOfRange(s string, err error) bool {
-	msg := err.Error()
-	// Match the diagnostic at the end because the parser also echoes the input.
-	if strings.HasSuffix(msg, " exceeds MaxDecodeExponent ("+strconv.Itoa(decimal.MaxDecodeExponent)+")") {
-		return true
-	}
-
-	if !strings.HasSuffix(msg, ": fractional part too long") {
-		return false
-	}
-
-	eIdx := strings.IndexAny(s, "eE")
-	if eIdx <= 0 {
-		return false
-	}
-
-	exp := s[eIdx+1:]
-	switch {
-	case strings.HasPrefix(exp, "\u2212"):
-		exp = exp[len("\u2212"):]
-	case len(exp) > 0 && (exp[0] == '+' || exp[0] == '-'):
-		exp = exp[1:]
-	}
-
-	return exp != "" && strings.Trim(exp, "0123456789") == "" && isDecimalMantissa(s[:eIdx])
-}
-
-func isDecimalMantissa(s string) bool {
-	switch {
-	case strings.HasPrefix(s, "\u2212"):
-		s = s[len("\u2212"):]
-	case len(s) > 0 && (s[0] == '+' || s[0] == '-'):
-		s = s[1:]
-	}
-
-	digits, dot := 0, false
-
-	for i := range len(s) {
-		switch c := s[i]; {
-		case c >= '0' && c <= '9':
-			digits++
-		case c == '.' && !dot:
-			dot = true
-		default:
-			return false
-		}
-	}
-
-	return digits > 0
 }
 
 // floatDecimal reads f as the shortest decimal that round-trips to it.

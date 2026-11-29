@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/shopspring/decimal"
+
+	"github.com/altessa-s/go-aip/decimal128"
 )
 
 // ErrUnsortableValue is returned by [NewSortValue] for a value that is not a sortable scalar: nil, a nil pointer, or a value of a
@@ -486,9 +488,9 @@ func (v *SortValue) UnmarshalJSON(data []byte) error {
 
 	switch {
 	case w.D != nil:
-		d, err := decimal.NewFromString(*w.D)
+		d, exponentOutOfRange, err := decimal128.ParseText(*w.D)
 		if err != nil {
-			if isDecimalExponentOutOfRange(*w.D, err) {
+			if exponentOutOfRange {
 				return fmt.Errorf("%w: decimal exponent is out of range", ErrUnsortableValue)
 			}
 
@@ -592,55 +594,4 @@ func ComparePositions(desc []bool, idDesc bool, comparator ValueComparator) func
 
 		return c
 	}
-}
-
-func isDecimalExponentOutOfRange(s string, err error) bool {
-	msg := err.Error()
-	// Match the diagnostic at the end because the parser also echoes the input.
-	if strings.HasSuffix(msg, " exceeds MaxDecodeExponent ("+strconv.Itoa(decimal.MaxDecodeExponent)+")") {
-		return true
-	}
-
-	if !strings.HasSuffix(msg, ": fractional part too long") {
-		return false
-	}
-
-	eIdx := strings.IndexAny(s, "eE")
-	if eIdx <= 0 {
-		return false
-	}
-
-	exp := s[eIdx+1:]
-	switch {
-	case strings.HasPrefix(exp, "\u2212"):
-		exp = exp[len("\u2212"):]
-	case len(exp) > 0 && (exp[0] == '+' || exp[0] == '-'):
-		exp = exp[1:]
-	}
-
-	return exp != "" && strings.Trim(exp, "0123456789") == "" && isDecimalMantissa(s[:eIdx])
-}
-
-func isDecimalMantissa(s string) bool {
-	switch {
-	case strings.HasPrefix(s, "\u2212"):
-		s = s[len("\u2212"):]
-	case len(s) > 0 && (s[0] == '+' || s[0] == '-'):
-		s = s[1:]
-	}
-
-	digits, dot := 0, false
-
-	for i := range len(s) {
-		switch c := s[i]; {
-		case c >= '0' && c <= '9':
-			digits++
-		case c == '.' && !dot:
-			dot = true
-		default:
-			return false
-		}
-	}
-
-	return digits > 0
 }
