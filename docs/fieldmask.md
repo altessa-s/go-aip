@@ -262,6 +262,34 @@ field. `WithAllowMissing(true)` creates a missing resource with `Patch.Create` a
 (AIP-163, see [validateonly](validateonly.md)) runs every step but calls neither `Save` nor `Create` and returns the resource the write would
 store; values the store assigns on save (a new etag, an update time) are not computed.
 
+### Normalizing write values
+
+Pass `WithWriteNormalizer` to `Patch.Run` to canonicalize strings before persistence in immediate and deferred updates.
+The hook sees the request context and a batch of `WriteString` values after mask and field-behavior checks. An update supplies
+the populated writable strings selected by the effective mask, plus populated top-level `INPUT_ONLY` strings captured
+for `Plan.Secret`. A populated secret is retained and normalized under an omitted mask, `*`, or any nonempty explicit mask,
+even when the explicit mask omits the secret. An explicitly empty mask writes nothing. An unset secret named by the mask
+produces a clear through `Plan.Secret` and contributes no string to the hook.
+
+Protected and OUTPUT_ONLY values are excluded from update normalization. Protected-field checks compare the original caller
+values with stored state. The hook sees explicitly present empty strings, including optional and active oneof members.
+Unset fields contribute no strings. Repeated string elements and map string values have concrete paths.
+The hook leaves protobuf wrappers such as `google.protobuf.StringValue` opaque because AIP-202 formats apply to protobuf
+string fields. It also leaves Any, FieldMask, Struct, Value, ListValue, Timestamp and Duration opaque. A domain message
+registered with `WithAtomicMessage` is still selected as a whole. Its eligible string fields may be canonicalized within
+that whole-value write.
+
+The callback edits `Value` in place and preserves entry order. Validation and full field-behavior checks are not rerun
+after normalization. Limit edits to format canonicalization that preserves validity. `Patch.Run` rejects empty results
+for REQUIRED singular strings with `ErrBehaviorViolation` and the resource field path. Implicit-presence singular
+strings must also stay nonempty. On callback failure, return the resource-relative path and cause. `Patch.Run` prefixes
+the path with the request's resource field and reports INVALID_ARGUMENT, retaining the cause. An empty path reports the
+error on the resource field itself.
+
+An `allow_missing` create ignores the mask and normalizes eligible populated strings throughout the planned resource after
+OUTPUT_ONLY clearing, including identifiers and fields outside the mask. The hook runs at most once per finalized plan,
+including in `validate_only`. Plans with no eligible strings skip the hook.
+
 ## Path grammar
 
 The path parser used by `ParsePaths`, `FromProtoFieldMask` and every operation on a `fieldmask.FieldMask` follows the AIP-161 grammar:
