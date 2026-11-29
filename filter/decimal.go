@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/big"
 	"strconv"
+	"strings"
 
 	"github.com/shopspring/decimal"
 
@@ -37,11 +38,15 @@ const (
 //     [MaxExactFloatDigits] significant digits — a longer one cannot be told apart from its neighbors, so write it as a string;
 //     NaN and infinities are rejected. A float parsed from a filter expression is read from its source spelling instead
 //     ([DecimalOperand]);
-//   - a string in decimal notation ("12.30", "-1e-2"), within the default coefficient budget.
+//   - a string in decimal notation ("12.30", "-1e-2"), within the default coefficient and exponent budgets.
 //
-// Results are normalized (zero as 0, trailing zeros folded into the exponent). Input length, coefficient size and exponents
-// are bounded to limit comparison work independently of database representation. An
-// extreme exponent such as "0e-999999999" can never reach a comparison. Anything else fails with [ErrFieldTypeMismatch].
+// Decimal text inputs use the inclusive default exponent range [-10000, 10000] from decimal.MaxDecodeExponent.
+// The parsed exponent is the written exponent (zero if omitted) minus the number of fractional digits, including trailing
+// zeros. The limit also applies to zero coefficients. Exponents outside that range fail with [ErrFieldTypeMismatch].
+// Results are normalized (zero as 0, trailing zeros
+// folded into the exponent). Input length, coefficient size and normalized nonzero exponents (bounded to [-16383, 16383] on
+// programmatic decimal.Decimal values) are bounded to limit comparison work independently of database representation. Anything
+// else fails with [ErrFieldTypeMismatch].
 func DecimalLiteral(v any) (decimal.Decimal, error) {
 	switch n := v.(type) {
 	case decimal.Decimal:
@@ -65,7 +70,8 @@ func DecimalLiteral(v any) (decimal.Decimal, error) {
 
 // DecimalOperand is [DecimalLiteral] for an operand produced by node: a float literal parsed from an expression is read from its
 // exact source spelling (`1.00000000000000001` stays 1.00000000000000001 although the float it parsed to is 1), bounded like a
-// decimal string; any other node uses v. Translators of [FieldKindDecimal] fields call it with the literal node and its value.
+// decimal string (including the [-10000, 10000] parsed exponent limit); any other node uses v. Translators of [FieldKindDecimal]
+// fields call it with the literal node and its value.
 func DecimalOperand(node Node, v any) (decimal.Decimal, error) {
 	if lit, ok := node.(*LiteralNode); ok && lit.Text != "" {
 		return stringDecimal(lit.Text)
@@ -82,10 +88,66 @@ func stringDecimal(s string) (decimal.Decimal, error) {
 
 	d, err := decimal.NewFromString(s)
 	if err != nil {
+		if isDecimalExponentOutOfRange(s, err) {
+			return decimal.Decimal{}, coreerrs.Wrapf(ErrFieldTypeMismatch,
+				"%q decimal exponent is out of range (must be within [-%d, %d])", s, decimal.MaxDecodeExponent, decimal.MaxDecodeExponent)
+		}
+
 		return decimal.Decimal{}, coreerrs.Wrapf(ErrFieldTypeMismatch, "%q is not a decimal number", s)
 	}
 
 	return boundedDecimal(d)
+}
+
+func isDecimalExponentOutOfRange(s string, err error) bool {
+	msg := err.Error()
+	// Match the diagnostic at the end because the parser also echoes the input.
+	if strings.HasSuffix(msg, " exceeds MaxDecodeExponent ("+strconv.Itoa(decimal.MaxDecodeExponent)+")") {
+		return true
+	}
+
+	if !strings.HasSuffix(msg, ": fractional part too long") {
+		return false
+	}
+
+	eIdx := strings.IndexAny(s, "eE")
+	if eIdx <= 0 {
+		return false
+	}
+
+	exp := s[eIdx+1:]
+	switch {
+	case strings.HasPrefix(exp, "\u2212"):
+		exp = exp[len("\u2212"):]
+	case len(exp) > 0 && (exp[0] == '+' || exp[0] == '-'):
+		exp = exp[1:]
+	}
+
+	return exp != "" && strings.Trim(exp, "0123456789") == "" && isDecimalMantissa(s[:eIdx])
+}
+
+func isDecimalMantissa(s string) bool {
+	switch {
+	case strings.HasPrefix(s, "\u2212"):
+		s = s[len("\u2212"):]
+	case len(s) > 0 && (s[0] == '+' || s[0] == '-'):
+		s = s[1:]
+	}
+
+	digits, dot := 0, false
+
+	for i := range len(s) {
+		switch c := s[i]; {
+		case c >= '0' && c <= '9':
+			digits++
+		case c == '.' && !dot:
+			dot = true
+		default:
+			return false
+		}
+	}
+
+	return digits > 0
 }
 
 // floatDecimal reads f as the shortest decimal that round-trips to it.
