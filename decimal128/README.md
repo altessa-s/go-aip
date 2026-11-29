@@ -23,6 +23,7 @@ stores exactly the decimals `Fits` accepts.
 | `Representable`                 | Whether a normalized decimal is in the decimal128 range                                                          |
 | `Fits`                          | Whether a decimal128 holds the decimal exactly: coefficient within `MaxCoefficientBits` and `Representable`      |
 | `Canonical`                     | The exact form a decimal128 stores and reads back (the MongoDB driver's conversion); zero is `decimal.Zero`      |
+| `ParseText`                     | Parses decimal text and reports exponent range errors. Use `Fits` or `Canonical` to check decimal128 representability. |
 
 ## Range and canonical form
 

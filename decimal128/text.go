@@ -15,6 +15,7 @@ import (
 // exponentOutOfRange reports whether parsing failed because the exponent (the written exponent minus
 // the fractional digit count) was out of range. The default inclusive range is [-10000, 10000]
 // ([decimal.MaxDecodeExponent]), even for zero coefficients. The returned decimal retains trailing zeros.
+// ParseText does not check decimal128 representability, which callers can check with [Fits] or [Canonical].
 // Callers can bound the text length before parsing to limit the cost of reading the coefficient.
 func ParseText(s string) (value decimal.Decimal, exponentOutOfRange bool, err error) {
 	d, err := decimal.NewFromString(s)
