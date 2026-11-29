@@ -15,7 +15,7 @@ var (
 	// ErrParseFailed indicates that CEL expression parsing failed.
 	ErrParseFailed = errors.New("failed to parse CEL expression")
 
-	// ErrUnsupportedOperation indicates an operation that cannot be translated.
+	// ErrUnsupportedOperation indicates an operation the requested filter processing does not support.
 	ErrUnsupportedOperation = errors.New("unsupported operation")
 
 	// ErrFieldNotAllowed indicates that a field is not in the allowed list.
