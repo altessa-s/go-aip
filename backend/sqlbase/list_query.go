@@ -11,11 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shopspring/decimal"
-
 	"github.com/altessa-s/go-atlas-core/encoding/keys"
 
 	"github.com/altessa-s/go-aip/apierror"
+	"github.com/altessa-s/go-aip/decimal128"
 	"github.com/altessa-s/go-aip/filter"
 	"github.com/altessa-s/go-aip/listing"
 	"github.com/altessa-s/go-aip/pagination/page"
@@ -486,9 +485,9 @@ func (l *ListEngine[T]) scannedSortValue(dests []any, keysOrder []ListOrderKey, 
 	if keysOrder[i-1].StorageKind == Numeric {
 		text, _ := v.(string) // a Numeric sort key is scanned as its decimal text
 
-		d, err := decimal.NewFromString(text)
+		d, exponentOutOfRange, err := decimal128.ParseText(text)
 		if err != nil {
-			if isDecimalExponentOutOfRange(text, err) {
+			if exponentOutOfRange {
 				return pagetoken.SortValue{}, coreerrs.Wrap(err, "decode decimal sort key: decimal exponent is out of range")
 			}
 
@@ -522,9 +521,9 @@ func scannedIdentity(dest any, kind Kind) (any, error) {
 		text = fmt.Sprint(id)
 	}
 
-	d, err := decimal.NewFromString(text)
+	d, exponentOutOfRange, err := decimal128.ParseText(text)
 	if err != nil {
-		if isDecimalExponentOutOfRange(text, err) {
+		if exponentOutOfRange {
 			return nil, coreerrs.Wrap(err, "decode decimal identity: decimal exponent is out of range")
 		}
 
