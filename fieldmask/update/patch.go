@@ -34,6 +34,13 @@ type patchOptions struct {
 	// neither [Patch.Save] nor [Patch.Create] is called, and the resource
 	// the update or the allow_missing create would store is returned.
 	validateOnly bool `optval:"param"`
+	// WithWriteNormalizer sets an optional callback for the populated string
+	// values selected for writing by [Patch.Run]. See [WriteString] for the
+	// mutation contract. Validation is not rerun after normalization. Use the
+	// callback only for format canonicalization that preserves validity. On
+	// failure return the resource-relative path (empty for a resource-wide
+	// error) and the cause. Run returns a field error matching INVALID_ARGUMENT.
+	writeNormalizer func(context.Context, []WriteString) (path string, err error) `optval:"param"`
 }
 
 // Patch orchestrates a masked read-modify-write (AIP-134). Precondition owns
@@ -93,6 +100,13 @@ type Patch[E any, P proto.Message, V any] struct {
 // boundary's stateless OUTPUT_ONLY clearing, even when normalization removed
 // fields outside the update mask. The Spec's OUTPUT_ONLY clearing also applies.
 // Without Create, such a request is [ErrInvalidPatch].
+//
+// [WithWriteNormalizer] runs at most once per execution after successful
+// field-behavior checks. On update it receives populated strings from the
+// effective mask and captured [Plan.Secret] values, excluding protected and
+// OUTPUT_ONLY fields. On allow_missing create it receives populated strings
+// throughout the planned resource after OUTPUT_ONLY clearing. See
+// [WriteString] for eligible types and the mutation contract.
 //
 // With [WithValidateOnly](true) (AIP-163 validate_only), Run performs every
 // step above but calls neither Save nor Create: it returns the merged
@@ -184,7 +198,7 @@ func (p Patch[E, P, V]) run(
 
 	// Bound plans validate their captured mask, with boundary refusals first;
 	// preflighting the rewritten mask would change that precedence.
-	_, deferred := PlanFromContext(ctx, in)
+	pending, deferred := PlanFromContext(ctx, in)
 	if !o.allowMissing && !deferred {
 		if err = p.Spec.checkPaths(mask.GetPaths()); err != nil {
 			return zero, err
@@ -193,7 +207,7 @@ func (p Patch[E, P, V]) run(
 
 	cur, err := p.Read(ctx)
 	if o.allowMissing && errors.Is(err, coreerrs.ErrNotFound) {
-		return p.create(ctx, in, expected, o.validateOnly, ready)
+		return p.create(ctx, in, expected, o, ready)
 	}
 
 	if err != nil {
@@ -239,7 +253,7 @@ func (p Patch[E, P, V]) run(
 
 	plan.captureSecrets(in)
 
-	if err = p.Spec.mergePlan(merged, in, plan); err != nil {
+	if err = p.mergePlan(ctx, merged, in, plan, pending, o); err != nil {
 		return zero, err
 	}
 
@@ -260,7 +274,11 @@ func (p Patch[E, P, V]) run(
 }
 
 // mergePlan applies the selected input to the private stored-resource copy.
-func (s *Spec) mergePlan(merged, in proto.Message, plan Plan) error {
+func (p Patch[E, P, V]) mergePlan(
+	ctx context.Context, merged, in P, plan Plan, pending *DeferredPlan, o *patchOptions,
+) error {
+	s := p.Spec
+
 	src, err := cloneMessage(in)
 	if err != nil {
 		return err
@@ -271,6 +289,22 @@ func (s *Spec) mergePlan(merged, in proto.Message, plan Plan) error {
 
 	if err = clearOutputOnlyKeeping(src, fieldmask.FromPaths(plan.Paths...), &policy); err != nil {
 		return err
+	}
+
+	if o.writeNormalizer != nil {
+		selection, selectionErr := mergeSelection(s.desc, plan.Paths, s.opts)
+		if selectionErr != nil {
+			return selectionErr
+		}
+
+		normalization := writeNormalization{spec: s, pending: pending}
+		normalization.collect(src.ProtoReflect(), selection, "")
+
+		normalization.collectSecrets(plan.secrets)
+
+		if err = normalization.apply(ctx, p.Field, o); err != nil {
+			return err
+		}
 	}
 
 	if err = mergePaths(merged, src, plan.Paths, s.opts); err != nil {
@@ -295,14 +329,16 @@ func (p *Plan) captureSecrets(in proto.Message) {
 // precondition against the missing resource and creates in without its
 // OUTPUT_ONLY values; validateOnly returns that resource without creating
 // it.
-func (p Patch[E, P, V]) create(ctx context.Context, in P, expected V, validateOnly bool, ready func() error) (P, error) {
+func (p Patch[E, P, V]) create(ctx context.Context, in P, expected V, o *patchOptions, ready func() error) (P, error) {
 	var zero P
 	if err := p.Precondition.Missing(expected); err != nil {
 		return zero, err
 	}
 
 	var input proto.Message = in
-	if pending, ok := PlanFromContext(ctx, in); ok {
+
+	pending, ok := PlanFromContext(ctx, in)
+	if ok {
 		var err error
 
 		input, err = pending.boundaryInput()
@@ -325,11 +361,20 @@ func (p Patch[E, P, V]) create(ctx context.Context, in P, expected V, validateOn
 		return zero, err
 	}
 
+	if o.writeNormalizer != nil {
+		normalization := writeNormalization{spec: p.Spec, pending: pending, creating: true}
+		normalization.collect(src.ProtoReflect(), nil, "")
+
+		if err = normalization.apply(ctx, p.Field, o); err != nil {
+			return zero, err
+		}
+	}
+
 	if err = ready(); err != nil {
 		return zero, err
 	}
 
-	if validateOnly {
+	if o.validateOnly {
 		return src, nil
 	}
 
