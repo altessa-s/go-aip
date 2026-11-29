@@ -26,7 +26,9 @@ const (
 	// FieldKindTimestamp accepts time.Time values produced by timestamp().
 	FieldKindTimestamp
 	// FieldKindDecimal accepts numeric literals (read from their source spelling) and decimal strings ("0.1") as exact decimals
-	// (shopspring decimal.Decimal) for money and other values that must compare exactly; see [DecimalOperand] and [DecimalLiteral]. The in-memory evaluator
+	// (shopspring decimal.Decimal) for money and other values that must compare exactly; see [DecimalOperand] and [DecimalLiteral].
+	// Decimal text inputs accept parsed exponents within [-10000, 10000] (decimal.MaxDecodeExponent, counting fractional digits,
+	// including zero values); exponents outside that range are rejected with [ErrFieldTypeMismatch]. The in-memory evaluator
 	// compares it exactly against decimal.Decimal data values and the MongoDB translator emits Decimal128. PostgreSQL
 	// schema-aware translation uses its own Numeric bounds; legacy SQL translators reject the declaration ([Policy.RejectFieldKinds]).
 	FieldKindDecimal

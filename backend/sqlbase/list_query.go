@@ -488,6 +488,10 @@ func (l *ListEngine[T]) scannedSortValue(dests []any, keysOrder []ListOrderKey, 
 
 		d, err := decimal.NewFromString(text)
 		if err != nil {
+			if isDecimalExponentOutOfRange(text, err) {
+				return pagetoken.SortValue{}, coreerrs.Wrap(err, "decode decimal sort key: decimal exponent is out of range")
+			}
+
 			return pagetoken.SortValue{}, coreerrs.Wrap(err, "decode decimal sort key")
 		}
 
@@ -518,5 +522,14 @@ func scannedIdentity(dest any, kind Kind) (any, error) {
 		text = fmt.Sprint(id)
 	}
 
-	return decimal.NewFromString(text)
+	d, err := decimal.NewFromString(text)
+	if err != nil {
+		if isDecimalExponentOutOfRange(text, err) {
+			return nil, coreerrs.Wrap(err, "decode decimal identity: decimal exponent is out of range")
+		}
+
+		return nil, err
+	}
+
+	return d, nil
 }

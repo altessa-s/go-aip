@@ -144,6 +144,13 @@ combined with `WithUntrustedInput`.
 
 `timestamp()` is parsed at AST construction time and stored as `time.Time` in a `LiteralNode` — it is not deferred to the translator.
 
+For `FieldKindDecimal` fields, both quoted decimal strings (`"12.30"`, `"-1e-2"`) and unquoted numeric literals (`0.1`, `1.00000000000000001`)
+are accepted as exact decimals when the filter syntax permits them. The default parsed exponent range is `[-10000, 10000]`, inclusive.
+Subtract the number of fractional digits, including trailing zeros, from the written exponent (zero if omitted). For example, `"1.0e10001"`
+has a parsed exponent of 10000 and `"0.0e-10000"` has a parsed exponent of -10001. Decimal conversion rejects exponents outside that range
+with `filter.ErrFieldTypeMismatch`, including for zero coefficients. Default
+resource limits also bound string length to 8192 bytes (`filter.MaxDecimalStringLength`) and coefficients to 4096 bits (`decimal128.MaxCoefficientBits`).
+
 ## Custom functions
 
 Register CEL functions that the parser expands into AST nodes before evaluation or translation. This is how you keep the API free of storage

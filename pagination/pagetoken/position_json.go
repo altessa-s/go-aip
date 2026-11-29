@@ -10,9 +10,12 @@ import (
 	"math"
 	"strconv"
 	"unicode/utf8"
+
+	"github.com/shopspring/decimal"
 )
 
-// MarshalJSON encodes v as an object with its one member.
+// MarshalJSON encodes v as an object with its one member. A decimal exponent
+// outside the wire range fails with [ErrUnsortableValue].
 //
 // The bytes are those encoding/json writes for the tagged member (sortValueJSON), HTML escaping included, so tokens keep their
 // wire form; they are appended to one buffer instead of being built from a boxed struct.
@@ -23,7 +26,13 @@ func (v SortValue) MarshalJSON() ([]byte, error) {
 	case kindOpaque:
 		return nil, fmt.Errorf("%w: opaque value requires a custom position codec", ErrUnsortableValue)
 	case kindDecimal:
-		text := decimalText(v.decimal())
+		d := v.decimal()
+		if exp := int(d.Exponent()); exp < -decimal.MaxDecodeExponent || exp > decimal.MaxDecodeExponent {
+			return nil, fmt.Errorf("%w: decimal exponent is out of range", ErrUnsortableValue)
+		}
+
+		text := decimalText(d)
+
 		return append(append(append(make([]byte, 0, len(text)+len(`{"d":""}`)), `{"d":"`...), text...), `"}`...), nil
 	case kindString:
 		if !utf8.ValidString(v.s) {

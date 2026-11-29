@@ -129,12 +129,16 @@ func (p *conversion) floatSpelling(id int64, v float64) string {
 		return unverifiedSpelling // the scanned text is not this literal
 	}
 
+	if len(text) > filter.MaxDecimalStringLength {
+		return text
+	}
+
 	parsed, err := decimal.NewFromString(text)
 	if err != nil {
-		return text // e.g. an exponent beyond int32 (1e-2147483649), which the float silently rounded to 0
+		return text // e.g. an exponent outside [-10000, 10000] (including 0e-999999999), which the float silently rounded to 0
 	}
-	// Bound and normalize before any decimal arithmetic: Equal on an unbounded value (0e-999999999) would rescale by its exponent.
-	// A spelling outside the Decimal128 range is kept as is, so a decimal field rejects it.
+	// Bound and normalize before any decimal arithmetic: Equal on an unbounded value would rescale by its exponent.
+	// A spelling outside the accepted range is kept as is, so a decimal field rejects it instead of falling back to float64(0).
 	exact, err := filter.DecimalLiteral(parsed)
 	if err != nil {
 		return text

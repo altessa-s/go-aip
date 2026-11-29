@@ -129,7 +129,7 @@ pager := pagetoken.NewSlicePager(tokens, key, compare)
 | `ValueComparator`     | Scalar comparison passed explicitly to `ComparePositions`                                |
 | `ScalarPositionCodec` | Standard scalar JSON representation and number/string/bool/time order                    |
 | `OpaqueSortValue`     | Immutable custom scalar owned, compared and encoded by a custom codec                    |
-| `NewSortValue`        | Standard scalar with UTC millisecond timestamps; decimals have no BSON range restriction |
+| `NewSortValue`        | Standard scalar with UTC millisecond timestamps; decimals have no BSON range restriction (wire JSON decoding accepts exponents in `[-10000, 10000]`) |
 | `Position`            | Keys and ID are `SortValue`; JSON identity example: `"i":{"n":42}`                       |
 | `SortValue.Valid`     | Whether a value is held (false only for the zero value) without boxing it like `Value`   |
 
@@ -191,7 +191,11 @@ if err != nil {
 | `ErrCodecRequired`    | Token presented to a `Typed`/`Offset`, a slice pager or a list engine without a codec                              |
 | `ErrNegativeOffset`   | `Offset.Issue` called with a negative offset (caller bug)                                                          |
 | `ErrUnencryptedToken` | Signed token resolved under `WithStrictEncryption`; wraps `ErrInvalidToken` (classified `malformed`)               |
-| `ErrUnsortableValue`  | `NewSortValue` given nil or a non-scalar; a decoded sort value with several members or a null member               |
+| `ErrUnsortableValue`  | `NewSortValue` given nil or a non-scalar; a decoded sort value with several members or a null member; a decimal exponent outside the wire range |
+
+Decimal sort-value JSON uses the inclusive default exponent range `[-10000, 10000]` for both encoding and decoding.
+When decoding, subtract the number of fractional digits, including trailing zeros, from the written exponent (zero if omitted).
+The limit applies to zero coefficients too.
 
 ## Payload configuration
 

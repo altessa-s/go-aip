@@ -16,6 +16,8 @@ import (
 
 	"github.com/altessa-s/go-aip/pagination/pagetoken"
 	"github.com/altessa-s/go-aip/pagination/pagetoken/pagetokentest"
+
+	coreerrs "github.com/altessa-s/go-atlas-core/errors"
 )
 
 // bytesCodec demonstrates extending both the scalar model and wire representation.
@@ -126,18 +128,96 @@ func TestPositionTimestampBeyondRFC3339(t *testing.T) {
 
 func TestDecimalOrderingBeyondBSONRange(t *testing.T) {
 	t.Parallel()
+
+	// In-memory SortValue ordering remains bounded across the full int32 exponent range.
 	huge := mustSortValue(t, decimal.New(1, math.MaxInt32))
 	tiny := mustSortValue(t, decimal.New(1, math.MinInt32))
 	require.Positive(t, huge.Compare(mustSortValue(t, math.MaxFloat64)))
 	require.Negative(t, tiny.Compare(mustSortValue(t, math.SmallestNonzeroFloat64)))
 	require.Positive(t, huge.Compare(tiny))
 
-	for _, value := range []pagetoken.SortValue{huge, tiny} {
+	// Values beyond BSON Decimal128 ([-6176, 6111]) up to ±MaxDecodeExponent remain wire-representable and round-trip.
+	maxWire := mustSortValue(t, decimal.New(1, int32(decimal.MaxDecodeExponent)))
+	minWire := mustSortValue(t, decimal.New(1, -int32(decimal.MaxDecodeExponent)))
+	require.Positive(t, maxWire.Compare(mustSortValue(t, math.MaxFloat64)))
+	require.Positive(t, maxWire.Compare(mustSortValue(t, decimal.New(1, 6144))))
+	require.Negative(t, minWire.Compare(mustSortValue(t, math.SmallestNonzeroFloat64)))
+	require.Negative(t, minWire.Compare(mustSortValue(t, decimal.New(1, -6176))))
+	require.Positive(t, maxWire.Compare(minWire))
+
+	for _, value := range []pagetoken.SortValue{maxWire, minWire} {
 		data, err := json.Marshal(value)
 		require.NoError(t, err)
 
 		var decoded pagetoken.SortValue
 		require.NoError(t, json.Unmarshal(data, &decoded))
 		require.Zero(t, value.Compare(decoded))
+	}
+}
+
+func TestPageTokenDecimalExponentBounds(t *testing.T) {
+	t.Parallel()
+
+	codec := pagetokentest.Codec(t)
+	tokens := pagetoken.NewTyped[pagetoken.Position](codec)
+	b := pagetoken.NewBindings("test.List", "price:1")
+
+	for _, exp := range []int32{-10001, 10001} {
+		pos := pagetoken.Position{
+			Keys: []pagetoken.SortValue{mustSortValue(t, decimal.New(1, exp))},
+			ID:   mustSortValue(t, "1"),
+		}
+		token, err := tokens.Issue(pos, b)
+		require.ErrorIs(t, err, pagetoken.ErrUnsortableValue)
+		require.Empty(t, token)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		payload string
+		want    decimal.Decimal
+	}{
+		{name: "max positive exponent", payload: `{"k":[{"d":"1e10000"}],"i":{"s":"1"}}`, want: decimal.New(1, 10000)},
+		{name: "max negative exponent", payload: `{"k":[{"d":"1e-10000"}],"i":{"s":"1"}}`, want: decimal.New(1, -10000)},
+		{name: "zero with max negative exponent", payload: `{"k":[{"d":"0e-10000"}],"i":{"s":"1"}}`, want: decimal.Zero},
+	} {
+		t.Run("valid/"+tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			tok, err := codec.Issue([]byte(tc.payload), b)
+			require.NoError(t, err)
+
+			pos, first, err := tokens.Resolve(tok, b)
+			require.NoError(t, err)
+			require.False(t, first)
+			require.Zero(t, pos.Keys[0].Compare(mustSortValue(t, tc.want)))
+		})
+	}
+
+	for _, tc := range []struct {
+		name    string
+		payload string
+	}{
+		{name: "exponent above 10000", payload: `{"k":[{"d":"1e10001"}],"i":{"s":"1"}}`},
+		{name: "exponent below -10000", payload: `{"k":[{"d":"1e-10001"}],"i":{"s":"1"}}`},
+		{name: "max int32 exponent", payload: `{"k":[{"d":"1e2147483647"}],"i":{"s":"1"}}`},
+		{name: "zero with out-of-range exponent", payload: `{"k":[{"d":"0e2147483647"}],"i":{"s":"1"}}`},
+	} {
+		t.Run("invalid/"+tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			tok, err := codec.Issue([]byte(tc.payload), b)
+			require.NoError(t, err)
+
+			_, _, err = tokens.Resolve(tok, b)
+			require.ErrorIs(t, err, pagetoken.ErrInvalidToken)
+			require.ErrorIs(t, err, pagetoken.ErrUnsortableValue)
+			require.Equal(t, pagetoken.FailureMalformed, pagetoken.Classify(err))
+			require.ErrorContains(t, err, "exponent is out of range")
+
+			fieldErr := pagetoken.TokenFieldError(err)
+			require.ErrorIs(t, fieldErr, coreerrs.ErrInvalidArgument)
+			require.ErrorIs(t, fieldErr, pagetoken.ErrInvalidToken)
+		})
 	}
 }

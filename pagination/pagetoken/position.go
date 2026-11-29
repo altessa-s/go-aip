@@ -458,7 +458,8 @@ func emptyObject(data []byte) bool {
 }
 
 // UnmarshalJSON decodes an object with exactly one member, as [SortValue.MarshalJSON] encodes it, or the empty object
-// of the zero SortValue.
+// of the zero SortValue. Decimal wire values accept exponents within [-10000, 10000] (decimal.MaxDecodeExponent); values
+// with an out-of-range exponent fail with [ErrUnsortableValue].
 func (v *SortValue) UnmarshalJSON(data []byte) error {
 	var w sortValueJSON
 	if err := json.Unmarshal(data, &w); err != nil {
@@ -487,6 +488,10 @@ func (v *SortValue) UnmarshalJSON(data []byte) error {
 	case w.D != nil:
 		d, err := decimal.NewFromString(*w.D)
 		if err != nil {
+			if isDecimalExponentOutOfRange(*w.D, err) {
+				return fmt.Errorf("%w: decimal exponent is out of range", ErrUnsortableValue)
+			}
+
 			return fmt.Errorf("%w: a malformed decimal", ErrUnsortableValue)
 		}
 
@@ -587,4 +592,55 @@ func ComparePositions(desc []bool, idDesc bool, comparator ValueComparator) func
 
 		return c
 	}
+}
+
+func isDecimalExponentOutOfRange(s string, err error) bool {
+	msg := err.Error()
+	// Match the diagnostic at the end because the parser also echoes the input.
+	if strings.HasSuffix(msg, " exceeds MaxDecodeExponent ("+strconv.Itoa(decimal.MaxDecodeExponent)+")") {
+		return true
+	}
+
+	if !strings.HasSuffix(msg, ": fractional part too long") {
+		return false
+	}
+
+	eIdx := strings.IndexAny(s, "eE")
+	if eIdx <= 0 {
+		return false
+	}
+
+	exp := s[eIdx+1:]
+	switch {
+	case strings.HasPrefix(exp, "\u2212"):
+		exp = exp[len("\u2212"):]
+	case len(exp) > 0 && (exp[0] == '+' || exp[0] == '-'):
+		exp = exp[1:]
+	}
+
+	return exp != "" && strings.Trim(exp, "0123456789") == "" && isDecimalMantissa(s[:eIdx])
+}
+
+func isDecimalMantissa(s string) bool {
+	switch {
+	case strings.HasPrefix(s, "\u2212"):
+		s = s[len("\u2212"):]
+	case len(s) > 0 && (s[0] == '+' || s[0] == '-'):
+		s = s[1:]
+	}
+
+	digits, dot := 0, false
+
+	for i := range len(s) {
+		switch c := s[i]; {
+		case c >= '0' && c <= '9':
+			digits++
+		case c == '.' && !dot:
+			dot = true
+		default:
+			return false
+		}
+	}
+
+	return digits > 0
 }

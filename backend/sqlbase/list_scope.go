@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -151,6 +153,10 @@ func normalizeScope(v any, k Kind, precision time.Duration) (any, error) {
 			if err == nil {
 				return d.String(), nil
 			}
+
+			if isDecimalExponentOutOfRange(x, err) {
+				return nil, fmt.Errorf("decimal exponent is out of range")
+			}
 		}
 	default:
 		// No other kind is a valid scope value.
@@ -165,4 +171,55 @@ func signedInteger(v uint64) (int64, error) {
 	}
 
 	return int64(v), nil
+}
+
+func isDecimalExponentOutOfRange(s string, err error) bool {
+	msg := err.Error()
+	// Match the diagnostic at the end because the parser also echoes the input.
+	if strings.HasSuffix(msg, " exceeds MaxDecodeExponent ("+strconv.Itoa(decimal.MaxDecodeExponent)+")") {
+		return true
+	}
+
+	if !strings.HasSuffix(msg, ": fractional part too long") {
+		return false
+	}
+
+	eIdx := strings.IndexAny(s, "eE")
+	if eIdx <= 0 {
+		return false
+	}
+
+	exp := s[eIdx+1:]
+	switch {
+	case strings.HasPrefix(exp, "\u2212"):
+		exp = exp[len("\u2212"):]
+	case len(exp) > 0 && (exp[0] == '+' || exp[0] == '-'):
+		exp = exp[1:]
+	}
+
+	return exp != "" && strings.Trim(exp, "0123456789") == "" && isDecimalMantissa(s[:eIdx])
+}
+
+func isDecimalMantissa(s string) bool {
+	switch {
+	case strings.HasPrefix(s, "\u2212"):
+		s = s[len("\u2212"):]
+	case len(s) > 0 && (s[0] == '+' || s[0] == '-'):
+		s = s[1:]
+	}
+
+	digits, dot := 0, false
+
+	for i := range len(s) {
+		switch c := s[i]; {
+		case c >= '0' && c <= '9':
+			digits++
+		case c == '.' && !dot:
+			dot = true
+		default:
+			return false
+		}
+	}
+
+	return digits > 0
 }

@@ -43,7 +43,12 @@ func TestDecimalLiteral(t *testing.T) {
 		{name: "string 34 digits", in: strings.Repeat("9", 34), want: strings.Repeat("9", 34)},
 		{name: "string smallest exponent", in: "1e-6176", want: "1e-6176"},
 		{name: "string largest exponent", in: "1e6144", want: "1e6144"},
-		{name: "string zero with any exponent", in: "0e-9999", want: "0"},
+		{name: "string zero with max negative exponent", in: "0e-10000", want: "0"},
+		{name: "string zero with max positive exponent", in: "0e10000", want: "0"},
+		{name: "string max positive exponent", in: "1e10000", want: "1e10000"},
+		{name: "string max negative exponent", in: "1e-10000", want: "1e-10000"},
+		{name: "fractional digit brings exponent into range", in: "1.0e10001", want: "10e10000"},
+		{name: "fractional digit reaches min exponent", in: "0.1e-9999", want: "1e-10000"},
 	}
 	for _, tc := range ok {
 		t.Run(tc.name, func(t *testing.T) {
@@ -56,15 +61,28 @@ func TestDecimalLiteral(t *testing.T) {
 	}
 
 	bad := []struct {
-		name string
-		in   any
+		name      string
+		in        any
+		wantSub   string
+		rejectSub string
 	}{
 		{name: "float 0.1+0.2 has 17 digits", in: math.Nextafter(0.3, 1)}, // the float64 sum 0.30000000000000004
 		{name: "float 16 digits", in: 0.1234567890123456},
 		{name: "NaN", in: math.NaN()},
 		{name: "infinity", in: math.Inf(1)},
-		{name: "not a number", in: "abc"},
-		{name: "huge exponent", in: "1e999999999"},
+		{name: "not a number", in: "abc", wantSub: "is not a decimal number"},
+		{name: "malformed text containing the exponent diagnostic", in: "exceeds MaxDecodeExponent", wantSub: "is not a decimal number"},
+		{name: "overflowing exponent with a non-digit suffix", in: "1e999999999999999999999x", wantSub: "is not a decimal number"},
+		{name: "non-decimal with huge exponent", in: "abce99999999999", wantSub: "is not a decimal number"},
+		{name: "exponent above 10000", in: "1e10001", wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{name: "exponent below -10000", in: "1e-10001", wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{name: "zero exponent above 10000", in: "0e10001", wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{name: "zero exponent below -10000", in: "0e-10001", wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{name: "fractional digit pushes exponent below -10000", in: "0.1e-10000", wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{name: "zero huge negative exponent", in: "0e-999999999", wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{name: "exponent below MinInt32", in: "1e-2147483649", wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{name: "exponent above MaxInt32", in: "1e2147483648", wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
+		{name: "huge exponent", in: "1e999999999", wantSub: "exponent is out of range", rejectSub: "is not a decimal number"},
 		{name: "bool", in: true},
 		{name: "bytes", in: []byte("1")},
 		{name: "nil", in: nil},
@@ -75,6 +93,14 @@ func TestDecimalLiteral(t *testing.T) {
 
 			_, err := filter.DecimalLiteral(tc.in)
 			require.ErrorIs(t, err, filter.ErrFieldTypeMismatch)
+
+			if tc.wantSub != "" {
+				require.ErrorContains(t, err, tc.wantSub)
+			}
+
+			if tc.rejectSub != "" {
+				require.NotContains(t, err.Error(), tc.rejectSub)
+			}
 		})
 	}
 }
@@ -292,8 +318,8 @@ func TestParserRecordsFloatSpelling(t *testing.T) {
 	}
 }
 
-// TestDecimalBoundedWork: extreme exponents — in a literal or in a decimal operand — are rejected or canonicalized before any
-// comparison, so a hostile filter cannot make the comparison rescale by 10^999999999.
+// TestDecimalBoundedWork: exponents up to ±10000 do bounded work, and out-of-range exponents — in a literal or in a decimal
+// operand — are rejected promptly before any comparison, so a hostile filter cannot make the comparison rescale by 10^999999999.
 func TestDecimalBoundedWork(t *testing.T) { //nolint:paralleltest // measures allocations
 	eval := decimalEvaluator(t)
 	data := map[string]any{"price": decimal.RequireFromString("1500000.50"), "text": "x"}
@@ -308,21 +334,43 @@ func TestDecimalBoundedWork(t *testing.T) { //nolint:paralleltest // measures al
 		require.Less(t, allocs, 500.0, "bounded allocations")
 	}
 
-	for _, expr := range []string{`price > "0e-999999999"`, `price > "0e999999999"`, `price == "0.000e-6000"`} {
-		t.Run(expr, func(t *testing.T) {
-			node := filtertest.MustParseFilter(t, expr)
+	for _, tc := range []struct {
+		expr string
+		want bool
+	}{
+		{expr: `price > "0e-10000"`, want: true},
+		{expr: `price > "0e10000"`, want: true},
+		{expr: `price == "0.000e-6000"`, want: false},
+		{expr: `price > "1e-10000"`, want: true},
+		{expr: `price < "1e10000"`, want: true},
+	} {
+		t.Run(tc.expr, func(t *testing.T) {
+			node := filtertest.MustParseFilter(t, tc.expr)
 			got, err := eval.Evaluate(node, data)
 			require.NoError(t, err)
-			require.Equal(t, expr != `price == "0.000e-6000"`, got)
+			require.Equal(t, tc.want, got)
 			check(t, func() { _, _ = eval.Evaluate(node, data) })
 		})
 	}
 
-	for _, expr := range []string{`price > "1e-999999999"`, `price > "1e999999999"`} {
+	for _, expr := range []string{
+		`price > "0e-10001"`,
+		`price > "0e10001"`,
+		`price > "0e-999999999"`,
+		`price > "0e999999999"`,
+		`price > "1e-10001"`,
+		`price > "1e10001"`,
+		`price > "1e-999999999"`,
+		`price > "1e999999999"`,
+		`price > "1e-2147483649"`,
+		`price > "1e2147483648"`,
+	} {
 		t.Run(expr, func(t *testing.T) {
 			node := filtertest.MustParseFilter(t, expr)
 			_, err := eval.Evaluate(node, data)
 			require.ErrorIs(t, err, filter.ErrFieldTypeMismatch)
+			require.ErrorContains(t, err, "exponent is out of range")
+			require.NotContains(t, err.Error(), "is not a decimal number")
 			check(t, func() { _, _ = eval.Evaluate(node, data) })
 		})
 	}
@@ -350,7 +398,8 @@ func TestDecimalBoundedWork(t *testing.T) { //nolint:paralleltest // measures al
 }
 
 // TestParserBoundedWorkExtremeExponents: parsing float literals with extreme exponents, quoted or not, does bounded work (no
-// arithmetic scaled by the exponent), and a decimal field then accepts zero and rejects values outside the Decimal128 range.
+// arithmetic scaled by the exponent), accepts exponents up to ±10000 with bounded evaluation work, and rejects exponents outside
+// [-10000, 10000] (even for zero).
 func TestParserBoundedWorkExtremeExponents(t *testing.T) { //nolint:paralleltest // measures allocations
 	parser, err := filterparser.New(filterparser.WithNoCache(true))
 	require.NoError(t, err)
@@ -363,9 +412,22 @@ func TestParserBoundedWorkExtremeExponents(t *testing.T) { //nolint:paralleltest
 		wantErr  bool // the decimal field rejects the literal
 		want     bool
 	}{
-		{expr: `price > 0e-999999999`, want: true},
-		{expr: `price > 0e999999999`, want: true},
+		{expr: `price > 0e-10000`, want: true},
+		{expr: `price > 0e10000`, want: true},
+		{expr: `price > 1e-10000`, want: true},
+		{expr: `price < 1e-10000`, want: false},
 		{expr: `price > 0.0e-6177`, want: true},
+		{expr: `price > "0e-10000"`, want: true},
+		{expr: `price > "0e10000"`, want: true},
+		{expr: `price > "1e-10000"`, want: true},
+		{expr: `price < "1e10000"`, want: true},
+		{expr: `price > 0e-10001`, wantErr: true},
+		{expr: `price > 0e10001`, wantErr: true},
+		{expr: `price > 1e-10001`, wantErr: true},
+		{expr: `price > 0.0e-10000`, wantErr: true},
+		{expr: `price > "1e10001"`, wantErr: true},
+		{expr: `price > 0e-999999999`, wantErr: true},
+		{expr: `price > 0e999999999`, wantErr: true},
 		{expr: `price > 1e-999999999`, wantErr: true},
 		{expr: `price > 1e-400`, want: true}, // underflows the float64 to 0; read exactly from its spelling
 		{expr: `price < 1e-400`, want: false},
@@ -377,7 +439,8 @@ func TestParserBoundedWorkExtremeExponents(t *testing.T) { //nolint:paralleltest
 		{expr: `price == "1e-2147483649"`, wantErr: true},
 		{expr: `price == "1e2147483648"`, wantErr: true},
 		{expr: `price in ["1e-2147483649"]`, wantErr: true},
-		{expr: `price > "0e-999999999"`, want: true},
+		{expr: `price > "0e-999999999"`, wantErr: true},
+		{expr: `price > "0e999999999"`, wantErr: true},
 		{expr: `price > "1e-999999999"`, wantErr: true},
 		{expr: `price > "1e999999999"`, wantErr: true},
 	}
@@ -397,9 +460,18 @@ func TestParserBoundedWorkExtremeExponents(t *testing.T) { //nolint:paralleltest
 
 			require.NoError(t, err)
 
+			evalStart := time.Now()
+			evalAllocs := testing.AllocsPerRun(5, func() { _, _ = eval.Evaluate(node, data) })
+
+			requireQuick(t, time.Since(evalStart), 2*time.Second, "bounded evaluate time")
+			require.Less(t, evalAllocs, 500.0, "bounded evaluate allocations")
+
 			got, err := eval.Evaluate(node, data)
 			if tc.wantErr {
 				require.ErrorIs(t, err, filter.ErrFieldTypeMismatch)
+				require.ErrorContains(t, err, "exponent is out of range")
+				require.NotContains(t, err.Error(), "is not a decimal number")
+
 				return
 			}
 
