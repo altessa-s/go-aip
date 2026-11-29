@@ -7,7 +7,6 @@ package update_test
 import (
 	"bytes"
 	"fmt"
-	"runtime"
 	"testing"
 
 	"google.golang.org/genproto/googleapis/api/annotations"
@@ -24,7 +23,7 @@ import (
 
 // Several valid secret switches must not copy the unselected payload once per
 // oneof. Measure bytes, not wall time: a byte slice is only one allocation.
-func TestSecretSwitchesBoundedAllocations(t *testing.T) {
+func TestSecretSwitchesBoundedAllocations(t *testing.T) { //nolint:paralleltest // process-wide allocation counter
 	root := &descriptorpb.DescriptorProto{Name: new("Root"), Field: []*descriptorpb.FieldDescriptorProto{{Name: new("payload"), Number: proto.Int32(1), Type: descriptorpb.FieldDescriptorProto_TYPE_BYTES.Enum()}}}
 
 	child := &descriptorpb.DescriptorProto{Name: new("Child"), Field: []*descriptorpb.FieldDescriptorProto{{Name: new("immutable"), Number: proto.Int32(1), Type: descriptorpb.FieldDescriptorProto_TYPE_STRING.Enum()}}}
@@ -70,14 +69,11 @@ func TestSecretSwitchesBoundedAllocations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var before, after runtime.MemStats
+	cloneBytes := allocatedBytes(func() { _ = proto.Clone(stored) })
 
-	runtime.GC()
-	runtime.ReadMemStats(&before)
+	var plan update.Plan
 
-	plan, err := spec.Plan(req, raw, update.WithCurrent(stored))
-
-	runtime.ReadMemStats(&after)
+	allocated := allocatedBytes(func() { plan, err = spec.Plan(req, raw, update.WithCurrent(stored)) })
 
 	if err != nil {
 		t.Fatal(err)
@@ -87,11 +83,10 @@ func TestSecretSwitchesBoundedAllocations(t *testing.T) {
 		t.Fatal("secret inputs were lost")
 	}
 
-	allocated := after.TotalAlloc - before.TotalAlloc
 	t.Logf("16 secret switches allocated %d bytes", allocated)
 
-	if allocated > 8<<20 {
-		t.Fatalf("secret switches copied unselected payload: %d bytes", allocated)
+	if allocated > 8*cloneBytes {
+		t.Fatalf("secret switches allocated %d bytes with a stored-resource clone allocating %d", allocated, cloneBytes)
 	}
 	// A populated protected descendant must still prevent switching the branch.
 	branch := md.Fields().ByName("branch0")

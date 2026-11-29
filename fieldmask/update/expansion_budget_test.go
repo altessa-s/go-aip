@@ -5,7 +5,6 @@
 package update_test
 
 import (
-	"runtime"
 	"strconv"
 	"testing"
 
@@ -91,6 +90,9 @@ func TestReplacementExpansionBudget(t *testing.T) { //nolint:paralleltest // see
 	spec, err := update.NewSpec(dynamicpb.NewMessage(md))
 	require.NoError(t, err)
 
+	// Allow for copies of the populated input and bounded path construction.
+	cloneBytes := allocatedBytes(func() { _ = proto.Clone(req) })
+
 	for _, tc := range []struct {
 		name string
 		run  func() error
@@ -113,17 +115,12 @@ func TestReplacementExpansionBudget(t *testing.T) { //nolint:paralleltest // see
 			return err
 		}},
 	} {
-		var before, after runtime.MemStats
+		var err error
 
-		runtime.GC()
-		runtime.ReadMemStats(&before)
-
-		err := tc.run()
-
-		runtime.ReadMemStats(&after)
+		allocated := allocatedBytes(func() { err = tc.run() })
 
 		require.ErrorIs(t, err, fieldmask.ErrMaxPathsExceeded, tc.name)
-		require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20), "%s allocated %d bytes", tc.name, after.TotalAlloc-before.TotalAlloc)
+		require.Less(t, allocated, 16*cloneBytes, "%s allocated %d bytes and an input clone allocated %d", tc.name, allocated, cloneBytes)
 	}
 
 	// A small populated branching schema still expands within the limits.

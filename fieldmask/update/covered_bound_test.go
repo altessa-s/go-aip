@@ -7,7 +7,6 @@ package update_test
 import (
 	"bytes"
 	"fmt"
-	"runtime"
 	"slices"
 	"testing"
 
@@ -46,35 +45,31 @@ func TestCoveredPathsBoundedAllocations(t *testing.T) { //nolint:paralleltest //
 
 	stored := proto.Clone(req)
 
-	run := func(apply func() error) uint64 {
-		var before, after runtime.MemStats
-
-		runtime.GC()
-		runtime.ReadMemStats(&before)
-		require.NoError(t, apply())
-		runtime.ReadMemStats(&after)
-
-		return after.TotalAlloc - before.TotalAlloc
-	}
-
+	cloneBytes := allocatedBytes(func() { _ = proto.Clone(req) })
+	// Keep the limit well below one copy per covered path.
+	budget := 64 * cloneBytes
 	opts := []update.Option{update.WithImmutableFields("delegates"), update.WithCurrent(stored)}
 
-	allocated := run(func() error {
-		_, err := update.ApplyMask(&fieldmaskpb.FieldMask{Paths: paths}, proto.Clone(req), opts...)
-		return err
+	var err error
+
+	allocated := allocatedBytes(func() {
+		_, err = update.ApplyMask(&fieldmaskpb.FieldMask{Paths: paths}, proto.Clone(req), opts...)
 	})
+
+	require.NoError(t, err)
 	t.Logf("ApplyMask allocated %d bytes", allocated)
-	require.Less(t, allocated, uint64(64<<20), "ApplyMask allocated %d bytes", allocated)
+	require.Less(t, allocated, budget, "ApplyMask allocated %d bytes and an input clone allocated %d", allocated, cloneBytes)
 
 	spec, err := update.NewSpec(&pb.Account{}, update.WithImmutableFields("delegates"))
 	require.NoError(t, err)
 
-	allocated = run(func() error {
-		_, err := spec.Plan(req, &fieldmaskpb.FieldMask{Paths: paths}, update.WithCurrent(stored))
-		return err
+	allocated = allocatedBytes(func() {
+		_, err = spec.Plan(req, &fieldmaskpb.FieldMask{Paths: paths}, update.WithCurrent(stored))
 	})
+
+	require.NoError(t, err)
 	t.Logf("Spec.Plan allocated %d bytes", allocated)
-	require.Less(t, allocated, uint64(64<<20), "Spec.Plan allocated %d bytes", allocated)
+	require.Less(t, allocated, budget, "Spec.Plan allocated %d bytes and an input clone allocated %d", allocated, cloneBytes)
 }
 
 // TestCoveredPathsCheckedOnce pins the exact case of a collection named whole
@@ -99,6 +94,7 @@ func TestRejectedCoveredPathsAllocations(t *testing.T) { //nolint:paralleltest /
 	stored := proto.CloneOf(original)
 	stored.Options.JavaPackage = new("old")
 	options := []update.Option{update.WithAtomicMessage(nil), update.WithImmutableFields("options")}
+	cloneBytes := allocatedBytes(func() { _ = proto.Clone(original.Options) })
 
 	for _, covered := range []int{2, 12} {
 		paths := []string{"options"}
@@ -122,27 +118,21 @@ func TestRejectedCoveredPathsAllocations(t *testing.T) { //nolint:paralleltest /
 					require.NoError(t, err)
 				}
 
-				var before, after runtime.MemStats
-
-				runtime.GC()
-				runtime.ReadMemStats(&before)
-
-				switch entry {
-				case "ApplyMask":
-					_, err = update.ApplyMask(raw, req, append(slices.Clone(options), update.WithCurrent(stored))...)
-				case "Complete":
-					_, err = pending.Complete(stored)
-				case "Spec":
-					_, err = spec.Plan(req, raw, update.WithCurrent(stored))
-				}
-
-				runtime.ReadMemStats(&after)
+				allocated := allocatedBytes(func() {
+					switch entry {
+					case "ApplyMask":
+						_, err = update.ApplyMask(raw, req, append(slices.Clone(options), update.WithCurrent(stored))...)
+					case "Complete":
+						_, err = pending.Complete(stored)
+					case "Spec":
+						_, err = spec.Plan(req, raw, update.WithCurrent(stored))
+					}
+				})
 
 				requireProtectedRefusal(t, err, entry)
 
-				allocated := after.TotalAlloc - before.TotalAlloc
 				t.Logf("%s with %d covered paths allocated %d bytes", entry, covered, allocated)
-				require.Less(t, allocated, uint64((12+4*covered)*payloadBytes))
+				require.Less(t, allocated, uint64(12+4*covered)*cloneBytes)
 				requireProtoEqual(t, original, req)
 				require.Equal(t, "old", stored.Options.GetJavaPackage())
 			})
