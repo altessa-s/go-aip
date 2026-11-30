@@ -6,13 +6,13 @@ toolchain go1.27.4
 
 require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.51.0
-	github.com/altessa-s/go-aip v0.1.17
-	github.com/altessa-s/go-aip/backend/clickhouse v0.1.17
-	github.com/altessa-s/go-aip/backend/mariadb v0.1.17
-	github.com/altessa-s/go-aip/backend/mongo v0.1.17
-	github.com/altessa-s/go-aip/backend/postgres v0.1.17
-	github.com/altessa-s/go-aip/backend/sqlbase v0.1.17
-	github.com/altessa-s/go-atlas-core v0.3.5
+	github.com/altessa-s/go-aip v0.2.0
+	github.com/altessa-s/go-aip/backend/clickhouse v0.2.0
+	github.com/altessa-s/go-aip/backend/mariadb v0.2.0
+	github.com/altessa-s/go-aip/backend/mongo v0.2.0
+	github.com/altessa-s/go-aip/backend/postgres v0.2.0
+	github.com/altessa-s/go-aip/backend/sqlbase v0.2.0
+	github.com/altessa-s/go-atlas-core v0.5.0
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/shopspring/decimal v1.6.0
@@ -33,7 +33,7 @@ require (
 	github.com/Azure/go-ansiterm v0.0.0-20261006220739-8c912ac31dd4 // indirect
 	github.com/ClickHouse/ch-go v0.75.0 // indirect
 	github.com/Microsoft/go-winio v0.6.2 // indirect
-	github.com/altessa-s/go-kryptos v0.1.5 // indirect
+	github.com/altessa-s/go-kryptos v0.2.0 // indirect
 	github.com/altessa-s/go-mongox v0.1.2 // indirect
 	github.com/andybalholm/brotli v1.2.7 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
@@ -93,9 +93,9 @@ require (
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/crypto v0.58.0 // indirect
 	golang.org/x/exp v0.0.0-20240823005443-9b4947da3948 // indirect
-	golang.org/x/sync v0.24.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261123191846-1e707ab9fbc2 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261123191846-1e707ab9fbc2 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
