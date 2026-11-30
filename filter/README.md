@@ -106,6 +106,20 @@ if err != nil {
 matched, err := eval.Evaluate(node, map[string]any{"age": int64(21)})
 ```
 
+### Remove a field from a client filter
+
+For a count across all statuses, parse the client filter and call `filter.WithoutField(node, "status")` before evaluation or translation.
+It drops entire AND conjuncts that reference `status` or a descendant such as `status.code`. Other fields, such as `status_detail`, keep
+their conditions. Matching uses case-sensitive dotted paths. The result shares retained subtrees with the input, and a nil result means
+there are no client conditions left.
+
+A matching reference under OR or NOT returns `*filter.FieldRemovalError` and no result. Removing a branch there could change how the
+remaining conditions combine. Parentheses preserve grouping, and OR or NOT subexpressions without a matching reference stay intact.
+
+With listing, a [custom filter parser](../listing/README.md#options) configured for the count can return the rewritten client AST.
+`Schema.Compile` applies default equalities to that AST, then ANDs in `Request.Restriction`. List and Count also apply `Request.Cutoff`
+separately. Pass only the client AST to `WithoutField` and keep both server predicates on the request.
+
 ## Backends
 
 Each backend package holds everything go-aip renders for one storage; its filter translator is:

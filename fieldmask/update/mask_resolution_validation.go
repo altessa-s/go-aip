@@ -154,6 +154,10 @@ func (s *Spec) ValidateResolved(resource proto.Message, selection ResolvedMask, 
 
 	root = u.normalizeResolvedPair(root, tree, effect, selection.implied)
 	if u.refusal != nil {
+		if s.opts.jsonPathNames && !errors.Is(u.refusal, ErrMessageMismatch) {
+			return nil, s.fieldError(s.planRefusalError(u.refusal, selection.explicit))
+		}
+
 		return nil, u.refusal
 	}
 
@@ -171,8 +175,8 @@ func (s *Spec) ValidateResolved(resource proto.Message, selection ResolvedMask, 
 	}
 
 	if refusal := u.maskRefusal(tree, s.desc); refusal != nil {
-		if _, ok := errors.AsType[*elementCountError](refusal); ok {
-			return nil, s.fieldError(planRefusalError(refusal, selection.explicit))
+		if _, ok := errors.AsType[*elementCountError](refusal); ok || s.opts.jsonPathNames {
+			return nil, s.fieldError(s.planRefusalError(refusal, selection.explicit))
 		}
 
 		return nil, refusal

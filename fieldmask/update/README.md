@@ -89,10 +89,10 @@ stops at the first recursive descriptor cycle and keeps that branch whole.
 Configure `WithAllowedPaths` in `NewSpec`. The constructor resolves aliases and rejects malformed,
 unknown or OUTPUT_ONLY paths and entries below a list field. An empty allow-list forbids every
 path. Explicit request paths must match a compiled entry segment by segment. Use the declared
-protobuf field names and the same key quoting as `ResolvedMask.Paths()`. Backticks quote empty
+protobuf field names by default and the same key quoting as `ResolvedMask.Paths()`. Backticks quote empty
 keys, keys containing a dot or backtick, and literal JSON `*` keys. Double any embedded backticks.
 Include trailing wildcards when the entry specifies them, even when resolution selects the
-whole field. An alias or unnecessary quoting in a request returns `fieldmask.ErrInvalidPath`
+whole field. By default, an alias or unnecessary quoting in a request returns `fieldmask.ErrInvalidPath`
 with the original path and index in `*MaskPathError`. A listed message with no listed descendants
 admits its eligible subtree for expansion and omitted-mask synthesis. When descendants are listed,
 expansion follows them. A partial map allow-list expands its configured keys and descendants under
@@ -100,13 +100,26 @@ expansion follows them. A partial map allow-list expands its configured keys and
 uses the configured paths for `*`. Unrestricted resolution ignores
 explicit OUTPUT_ONLY paths. Restricted resolution rejects them.
 
+Enable `WithJSONPathNames(true)` in `NewSpec` to accept each unquoted field segment by its exact
+descriptor JSON name or declared protobuf name. For example, `general.timeZone` matches the
+allow-list entry `general.time_zone`. A path can mix spellings. Declared names take precedence
+over colliding JSON names, and ambiguous JSON names are refused. Map keys, list wildcards,
+and dynamic JSON tails retain their own grammar. An explicit request for `attributes.someKey`
+requires a matching allow-list entry. Use the declared names for `google.protobuf.Any` fields,
+including `type_url`.
+The spec checks the sent mask's count, byte lengths and depths before resolving field names.
+The same limits apply to canonical results so the paths produced by expansion and planning
+fit the write path limits. `Plan` and `Patch` interpret the
+same field spellings. Call `ResolveMask` to enforce the allow-list before planning a write.
+
 Request mask refusals carry a `*MaskPathError` with the original spelling and index.
 Passing `WithAllowedPaths` to either resolution or validation returns `ErrAllowedPathsAtCall`. Overlapping leaves take
-their origin from the most specific explicit entry. Duplicates use the first index. An omitted
+their origin from the most specific explicit entry. Duplicates, including two names for the same field, use the first index. An omitted
 mask and `*` use `SynthesizedPathIndex`.
 
 ```go
 spec, err := update.NewSpec(resource,
+    update.WithJSONPathNames(true),
     update.WithAllowedPaths("general", "general.time_zone", "notifications", "notifications.routes"))
 if err != nil {
     return err
@@ -434,8 +447,10 @@ into a `Plan` by its presence:
 - a mask with no paths (`update_mask` sent empty) is a no-op: the plan is `Empty`, nothing is checked or written and no secret changes;
 - `"*"` alone is a full replacement: every mutable field; a mutable message holding a server-managed field at any depth expands to its other leaves,
   so the replacement keeps those stored values; `"*"` sets a secret the request supplies and never clears an unset one;
-- explicit paths, in any spelling of their field segments, must be update paths (`ResolvePath`: singular messages, map keys and `*` on repeated and
-  map fields) or a top-level secret; unknown paths, paths below a secret and the `id`/`etag` identity fields are refused;
+- explicit paths must be update paths (`ResolvePath` by default) or a top-level secret. With
+  `WithJSONPathNames(true)`, use unquoted declared names or unambiguous, exact descriptor JSON
+  names for field segments. Use declared names for `google.protobuf.Any` fields. Unknown paths,
+  paths below a secret and the `id`/`etag` identity fields are refused;
 - in every mode `OUTPUT_ONLY` paths are dropped; `IMMUTABLE` and `IDENTIFIER` paths are compared with `WithCurrent` (equal dropped, changed refused
   with `ErrProtectedField`, retained for caller comparison and excluded from paths without `WithCurrent`); a `REQUIRED` path left empty, or a `REQUIRED` field left empty in a value written whole,
   is refused with `ErrBehaviorViolation`; a `*` sub-path of a list whose request holds elements, but not as many as the stored list, is refused with
@@ -558,6 +573,7 @@ descendants. Unprotected OUTPUT_ONLY descendants of whole collection replacement
 | Option                       | Type          | Default                                 | Behavior                                                                                                               |
 |------------------------------|---------------|-----------------------------------------|------------------------------------------------------------------------------------------------------------------------|
 | `WithAllowedPaths`           | `Option`      | unset (unrestricted)                    | Configure in `NewSpec` to restrict `Spec.ResolveMask`. Pass zero paths to deny all.                                                               |
+| `WithJSONPathNames`          | `Option`      | false                                   | Configure in `NewSpec` to accept exact JSON names for unquoted request field segments.                                                           |
 | `WithAtomicMessage`          | `Option`      | DefaultAtomicMessage                    | Choose message descriptors that must be updated as whole values.                                                       |
 | `WithIdentityFields`         | `Option`      | `"id"`, `"etag"`                        | Replace conventional id/etag paths used by update planning; an empty set disables name-based identities.               |
 | `WithImmutableFields`        | `Option`      | nil / unset                             | Add application paths protected as immutable during planning.                                                          |
@@ -567,7 +583,7 @@ descendants. Unprotected OUTPUT_ONLY descendants of whole collection replacement
 | `WithStrictDynamicPaths`     | `Option`      | false                                   | Keep paths into `Struct`, `Value` and `ListValue` to AIP-161; deeper paths are rejected in every `PathValidationMode`. |
 | `WithMaxPathDepth`           | `Option`      | fieldmask.DefaultMaxPathDepth (32)      | Bound the segments of a path, `*` and quoted keys included; 0 is unlimited.                                            |
 | `WithMaxPaths`               | `Option`      | fieldmask.DefaultMaxPaths (1000)        | Bound the paths of a mask; 0 is unlimited.                                                                             |
-| `WithMaxPathLength`          | `Option`      | fieldmask.DefaultMaxPathLength (1024)   | Bound the bytes of a raw path; 0 is unlimited.                                                                         |
+| `WithMaxPathLength`          | `Option`      | fieldmask.DefaultMaxPathLength (1024)   | Bound raw and canonical path lengths in bytes; 0 is unlimited.                                                                         |
 | `WithCurrent`                | `Option`      | nil (unknown)                           | The stored resource IMMUTABLE and IDENTIFIER values are compared with (AIP-203).                                       |
 | `WithPathValidation`         | `Option`      | PathValidationEnforce                   | Select PathValidationEnforce, PathValidationWarn, or PathValidationDisabled for `ApplyMask` and `Apply`.               |
 | `WithPathValidationReporter` | `Option`      | nil / unset                             | Observe path validation failures in reporting mode.                                                                    |
