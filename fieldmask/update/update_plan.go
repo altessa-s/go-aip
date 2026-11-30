@@ -340,7 +340,7 @@ func (s *Spec) plan(u *updateCheck, root msgPair, paths []string, implied bool) 
 	}
 
 	if err := u.maskRefusal(tree, s.desc); err != nil {
-		return Plan{}, planRefusalError(err, explicit)
+		return Plan{}, s.planRefusalError(err, explicit)
 	}
 
 	// As at the base, secret oneof checks follow ordinary mask refusals.
@@ -394,7 +394,7 @@ func (s *Spec) topBehavior(fd protoreflect.FieldDescriptor) (annotations.FieldBe
 // unknown or malformed path, a path below a secret and a skipped identity
 // field are refused.
 func (s *Spec) addExplicitPath(tree fieldmask.FieldMask, p *Plan, i int, raw string) (maskPath, error) {
-	segs, reason := resolveUpdateSegments(s.desc, raw, s.opts)
+	segs, reason := s.resolveRequestPath(raw, &requestPathNames{})
 	if reason != "" {
 		return maskPath{}, indexedFieldError(fieldmask.ErrInvalidPath, i, raw, "", reason)
 	}

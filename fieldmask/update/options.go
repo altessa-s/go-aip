@@ -38,10 +38,27 @@ type options struct {
 	// keys, keys containing a dot or backtick, and literal JSON "*" keys. Double
 	// embedded backticks. Include trailing wildcards when the entry specifies them.
 	// Other spellings return a [*MaskPathError] wrapping [fieldmask.ErrInvalidPath].
+	// [WithJSONPathNames] also permits exact JSON field names and concrete keys
+	// matched by a terminal map wildcard.
 	// Passing no paths permits none. List entries must name the whole list.
 	// A listed message expands to its eligible subtree unless descendant entries
 	// narrow the selection. Pass the original mask to the write planner.
-	allowedPaths        []string                                  `optgen:"allownull"`
+	allowedPaths []string `optgen:"allownull"`
+	// WithJSONPathNames lets a Spec accept an unquoted field segment by its
+	// exact protobuf JSONName as well as by its declared name. The declared
+	// name wins on a collision. A path can mix both spellings. Configure this
+	// option in [NewSpec]. It defaults to false.
+	// ResolveMask, Plan and Patch use this spelling policy for explicit paths.
+	// Map keys, wildcards and dynamic tails retain their original interpretation.
+	//
+	// [AIP-161] says "Field masks must always be relative to the resource".
+	// The [FieldMask JSON encoding] says field names are "converted to/from
+	// lower-camel naming conventions". This option matches descriptor names
+	// in paths already supplied to the Spec, including explicit json_name.
+	//
+	// [AIP-161]: https://google.aip.dev/161
+	// [FieldMask JSON encoding]: https://protobuf.dev/reference/protobuf/google.protobuf/#field-mask
+	jsonPathNames       bool                                      `optval:"param"`
 	atomicMessage       func(protoreflect.MessageDescriptor) bool `optgen:"default=DefaultAtomicMessage"`
 	updateMaskFieldName string                                    `optgen:"default=DefaultUpdateMaskField"`
 	// WithStrictDynamicPaths limits the paths into google.protobuf.Struct, Value and ListValue fields to the

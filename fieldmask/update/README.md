@@ -89,10 +89,10 @@ stops at the first recursive descriptor cycle and keeps that branch whole.
 Configure `WithAllowedPaths` in `NewSpec`. The constructor resolves aliases and rejects malformed,
 unknown or OUTPUT_ONLY paths and entries below a list field. An empty allow-list forbids every
 path. Explicit request paths must match a compiled entry segment by segment. Use the declared
-protobuf field names and the same key quoting as `ResolvedMask.Paths()`. Backticks quote empty
+protobuf field names by default and the same key quoting as `ResolvedMask.Paths()`. Backticks quote empty
 keys, keys containing a dot or backtick, and literal JSON `*` keys. Double any embedded backticks.
 Include trailing wildcards when the entry specifies them, even when resolution selects the
-whole field. An alias or unnecessary quoting in a request returns `fieldmask.ErrInvalidPath`
+whole field. By default, an alias or unnecessary quoting in a request returns `fieldmask.ErrInvalidPath`
 with the original path and index in `*MaskPathError`. A listed message with no listed descendants
 admits its eligible subtree for expansion and omitted-mask synthesis. When descendants are listed,
 expansion follows them. A partial map allow-list expands its configured keys and descendants under
@@ -100,13 +100,25 @@ expansion follows them. A partial map allow-list expands its configured keys and
 uses the configured paths for `*`. Unrestricted resolution ignores
 explicit OUTPUT_ONLY paths. Restricted resolution rejects them.
 
+Enable `WithJSONPathNames(true)` in `NewSpec` to accept each unquoted field segment by its exact
+descriptor JSON name or declared protobuf name. For example, `general.timeZone` matches the
+allow-list entry `general.time_zone`. A path can mix spellings. Declared names take precedence
+over colliding JSON names, and ambiguous JSON names are refused. Map keys, list wildcards,
+and dynamic JSON tails retain their own grammar. A terminal map wildcard such as `attributes.*`
+can match `attributes.someKey`. For a message-valued map, this requires the wildcard to allow a
+whole value and the concrete key to have no narrower configured scope.
+The spec checks the sent mask's count, byte lengths and depths before resolving field names.
+Expansion and write checks also bound their canonical results. `Plan` and `Patch` interpret the
+same field spellings. Call `ResolveMask` to enforce the allow-list before planning a write.
+
 Request mask refusals carry a `*MaskPathError` with the original spelling and index.
 Passing `WithAllowedPaths` to either resolution or validation returns `ErrAllowedPathsAtCall`. Overlapping leaves take
-their origin from the most specific explicit entry. Duplicates use the first index. An omitted
+their origin from the most specific explicit entry. Duplicates, including two names for the same field, use the first index. An omitted
 mask and `*` use `SynthesizedPathIndex`.
 
 ```go
 spec, err := update.NewSpec(resource,
+    update.WithJSONPathNames(true),
     update.WithAllowedPaths("general", "general.time_zone", "notifications", "notifications.routes"))
 if err != nil {
     return err
@@ -558,6 +570,7 @@ descendants. Unprotected OUTPUT_ONLY descendants of whole collection replacement
 | Option                       | Type          | Default                                 | Behavior                                                                                                               |
 |------------------------------|---------------|-----------------------------------------|------------------------------------------------------------------------------------------------------------------------|
 | `WithAllowedPaths`           | `Option`      | unset (unrestricted)                    | Configure in `NewSpec` to restrict `Spec.ResolveMask`. Pass zero paths to deny all.                                                               |
+| `WithJSONPathNames`          | `Option`      | false                                   | Configure in `NewSpec` to accept exact JSON names for unquoted request field segments.                                                           |
 | `WithAtomicMessage`          | `Option`      | DefaultAtomicMessage                    | Choose message descriptors that must be updated as whole values.                                                       |
 | `WithIdentityFields`         | `Option`      | `"id"`, `"etag"`                        | Replace conventional id/etag paths used by update planning; an empty set disables name-based identities.               |
 | `WithImmutableFields`        | `Option`      | nil / unset                             | Add application paths protected as immutable during planning.                                                          |

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"google.golang.org/genproto/googleapis/api/annotations"
 	"google.golang.org/protobuf/proto"
@@ -42,8 +43,16 @@ func planViolationError(v FieldViolation, explicit []maskPath) error {
 // [fieldmask.ErrInvalidPath] without one. Any other refusal (a request value
 // nesting more messages than the REQUIRED walk checks) is located on the
 // bare mask field and classified by err itself.
-func planRefusalError(err error, explicit []maskPath) error {
+func (s *Spec) planRefusalError(err error, explicit []maskPath) error {
 	if count, ok := errors.AsType[*elementCountError](err); ok {
+		if s.opts.jsonPathNames {
+			i, raw := maskIndex(explicit, count.Path)
+			if i >= 0 {
+				cause := &elementCountError{Path: raw, Reason: count.Reason}
+				return indexedFieldError(cause, i, raw, count.Path, count.Reason)
+			}
+		}
+
 		return planPathError(ErrElementCountMismatch, count.Path, explicit, count.Reason)
 	}
 
@@ -119,7 +128,7 @@ func (s *Spec) completionError(err error, raw *fieldmaskpb.FieldMask, boundary *
 		return err
 	}
 
-	return s.fieldError(planRefusalError(err, explicit))
+	return s.fieldError(s.planRefusalError(err, explicit))
 }
 
 // changedError is the cause of a plan refusal for an IMMUTABLE or IDENTIFIER
@@ -263,4 +272,73 @@ func matchedSegments(a, b []string) int {
 	}
 
 	return n
+}
+
+// clientFieldPath keeps concrete element coordinates and displays the field
+// names the client supplied along the matching prefix.
+func clientFieldPath(path string, origin maskPath) string {
+	segs := maskpath.Split(path)
+
+	raw, err := maskpath.Parse(origin.raw)
+	if err != nil {
+		return path
+	}
+
+	for i := range matchedSegments(origin.segs, segs) {
+		if !raw[i].Quoted && !maskpath.IsWildcard(raw[i]) {
+			segs[i] = raw[i].Text
+		}
+	}
+
+	return maskpath.Join(segs)
+}
+
+func (s *Spec) changedFieldError(err error, field, path string) error {
+	if s.opts.jsonPathNames {
+		if origin, ok := errors.AsType[*MaskPathError](err); ok && origin.Index >= 0 {
+			segs, _ := s.resolveRequestPath(origin.Path, &requestPathNames{})
+			path = clientFieldPath(path, maskPath{raw: origin.Path, segs: segs})
+		}
+	}
+
+	return &coreerrs.FieldError{Field: field + "." + path, Reason: "cannot be changed", Err: err}
+}
+
+// clientNormalizationError locates an error on a selected resource field.
+// A callback can also report a mask-independent error on the whole resource.
+func (s *Spec) clientNormalizationError(err error, field string, mask *fieldmaskpb.FieldMask) error {
+	e, ok := err.(*coreerrs.FieldError)
+	if !s.opts.jsonPathNames || !ok {
+		return err
+	}
+
+	path := e.Field
+	if field != "" {
+		path, ok = strings.CutPrefix(path, field+".")
+		if !ok {
+			return err
+		}
+	}
+
+	var explicit []maskPath
+
+	for i, raw := range mask.GetPaths() {
+		segs, reason := s.resolveRequestPath(raw, &requestPathNames{})
+		if reason == "" {
+			explicit = append(explicit, maskPath{index: i, raw: raw, segs: segs})
+		}
+	}
+
+	index, raw := maskIndex(explicit, path)
+	if index < 0 {
+		return err
+	}
+
+	segs, _ := s.resolveRequestPath(raw, &requestPathNames{})
+
+	return &coreerrs.FieldError{
+		Field:  behavior.JoinPath(field, clientFieldPath(path, maskPath{raw: raw, segs: segs})),
+		Reason: e.Reason,
+		Err:    s.fieldError(indexedFieldError(e.Err, index, raw, path, e.Reason)),
+	}
 }
