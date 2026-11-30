@@ -7,6 +7,7 @@ package update
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -105,19 +106,40 @@ func ResolvePath(md protoreflect.MessageDescriptor, path string, opts ...Option)
 // declared names, map keys and "*" as written, a trailing "*" dropped. It
 // returns the reason path is not an update path, or "".
 func resolveUpdateSegments(md protoreflect.MessageDescriptor, path string, policy *options) ([]string, string) {
+	return resolveUpdatePath(md, path, policy, nil)
+}
+
+// requestPathNames opts the Spec's request walk into exact JSON field names.
+// Allow-list matching also requires canonical quoting for non-field segments.
+type requestPathNames struct {
+	checkKeyQuoting bool
+	noncanonicalKey bool
+}
+
+func (s *Spec) resolveRequestPath(raw string, names *requestPathNames) ([]string, string) {
+	if !s.opts.jsonPathNames {
+		names = nil
+	}
+
+	return resolveUpdatePath(s.desc, raw, s.opts, names)
+}
+
+func resolveUpdatePath(md protoreflect.MessageDescriptor, path string, policy *options, names *requestPathNames) ([]string, string) {
 	segs, err := maskpath.Parse(path)
 	if err != nil {
 		return nil, fmt.Sprintf(maskpath.ReasonMalformedPath, path)
 	}
 
 	out := make([]string, 0, len(segs))
-	lookup := maskpath.Check{Aliases: true}
-
 	for i := 0; i < len(segs); i++ {
 		seg := segs[i]
 		last := i == len(segs)-1
 
 		if maskpath.IsDynamicMessage(md) {
+			if names != nil && names.checkKeyQuoting && slices.ContainsFunc(segs[i:], noncanonicalKeyQuoting) {
+				names.noncanonicalKey = true
+			}
+
 			return dynamicUpdateSegments(md, out, segs[i:], path, policy.strictDynamicPaths)
 		}
 
@@ -125,7 +147,7 @@ func resolveUpdateSegments(md protoreflect.MessageDescriptor, path string, polic
 			return nil, fmt.Sprintf(maskpath.ReasonMalformedPath, path)
 		}
 
-		fd := lookup.Lookup(md, seg.Text)
+		fd := names.lookup(md, seg)
 		if fd == nil {
 			return nil, fmt.Sprintf("unknown path %q", path)
 		}
@@ -140,7 +162,7 @@ func resolveUpdateSegments(md protoreflect.MessageDescriptor, path string, polic
 		case fd.IsList() || fd.IsMap():
 			i++
 
-			key, reason := elementSegment(fd, segs[i], path)
+			key, reason := names.element(fd, segs[i], path)
 			if reason != "" {
 				return nil, reason
 			}
@@ -169,6 +191,54 @@ func resolveUpdateSegments(md protoreflect.MessageDescriptor, path string, polic
 	}
 
 	return out, ""
+}
+
+func (names *requestPathNames) lookup(md protoreflect.MessageDescriptor, seg maskpath.Segment) protoreflect.FieldDescriptor {
+	if names == nil {
+		return (maskpath.Check{Aliases: true}).Lookup(md, seg.Text)
+	}
+
+	if seg.Quoted {
+		return nil
+	}
+
+	return requestFieldByName(md, seg.Text)
+}
+
+func (names *requestPathNames) element(fd protoreflect.FieldDescriptor, seg maskpath.Segment, path string) (string, string) {
+	if names != nil && names.checkKeyQuoting && noncanonicalKeyQuoting(seg) {
+		names.noncanonicalKey = true
+	}
+
+	return elementSegment(fd, seg, path)
+}
+
+func noncanonicalKeyQuoting(seg maskpath.Segment) bool {
+	return seg.Quoted && seg.Text != "" && seg.Text != maskpath.Wildcard && !strings.ContainsAny(seg.Text, ".`")
+}
+
+// requestFieldByName gives declared names priority. A JSON name shared by
+// two descriptors is ambiguous, even when the runtime can return one of them.
+func requestFieldByName(md protoreflect.MessageDescriptor, name string) protoreflect.FieldDescriptor {
+	fields := md.Fields()
+
+	fd := fields.ByName(protoreflect.Name(name))
+	if fd != nil || md.FullName() == "google.protobuf.Any" {
+		return fd
+	}
+
+	for i := range fields.Len() {
+		candidate := fields.Get(i)
+		if candidate.JSONName() == name {
+			if fd != nil {
+				return nil
+			}
+
+			fd = candidate
+		}
+	}
+
+	return fd
 }
 
 // dynamicUpdateSegments ends the update path path with segs, the segments

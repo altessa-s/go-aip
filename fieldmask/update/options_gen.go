@@ -23,6 +23,8 @@ type Option func(o *options)
 // declared names and key quoting as [ResolvedMask.Paths]. Backticks quote empty
 // keys, keys containing a dot or backtick, and literal JSON "*" keys. Double
 // embedded backticks. Include trailing wildcards when the entry specifies them.
+// [WithJSONPathNames] also permits exact JSON field names. Each map key
+// must match the compiled entry, including a wildcard where specified.
 // Other spellings return a [*MaskPathError] wrapping [fieldmask.ErrInvalidPath].
 // Passing no paths permits none. List entries must name the whole list.
 // A listed message expands to its eligible subtree unless descendant entries
@@ -141,6 +143,28 @@ func WithImpliedSkipFields(v ...string) Option {
 	}
 }
 
+// WithJSONPathNames lets a Spec accept an unquoted field segment by its
+// exact protobuf JSONName as well as by its declared name. The declared
+// name wins on a collision, and a JSON name shared by multiple fields is
+// ambiguous. A path can mix both spellings. For google.protobuf.Any fields,
+// use declared names such as type_url. Configure this option in [NewSpec].
+// It defaults to false.
+// ResolveMask, Plan and Patch use this spelling policy for explicit paths.
+// Map keys, wildcards and dynamic tails retain their original interpretation.
+//
+// [AIP-161] says "Field masks must always be relative to the resource".
+// The [FieldMask JSON encoding] says field names are "converted to/from
+// lower-camel naming conventions". This option matches descriptor names
+// in paths already supplied to the Spec, including explicit json_name.
+//
+// [AIP-161]: https://google.aip.dev/161
+// [FieldMask JSON encoding]: https://protobuf.dev/reference/protobuf/google.protobuf/#field-mask
+func WithJSONPathNames(v bool) Option {
+	return func(o *options) {
+		o.jsonPathNames = v
+	}
+}
+
 // WithMaxPathDepth bounds the segments of a path ("*" and quoted keys included). Zero is unlimited; a negative
 // value keeps the default.
 func WithMaxPathDepth(v int) Option {
@@ -152,7 +176,9 @@ func WithMaxPathDepth(v int) Option {
 	}
 }
 
-// WithMaxPathLength bounds the bytes of a raw path. Zero is unlimited; a negative value keeps the default.
+// WithMaxPathLength bounds path lengths in bytes. Update planning also checks
+// the canonical paths it produces so they fit the same limit. Zero is
+// unlimited; a negative value keeps the default.
 func WithMaxPathLength(v int) Option {
 	return func(o *options) {
 		if v < 0 {

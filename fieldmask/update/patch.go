@@ -236,7 +236,7 @@ func (p Patch[E, P, V]) run(
 
 	plan, err := p.Spec.Plan(in, mask, WithCurrent(merged), WithPlanContext(ctx))
 	if changed, ok := errors.AsType[*changedError](err); ok {
-		return zero, &coreerrs.FieldError{Field: p.Field + "." + changed.path, Reason: "cannot be changed", Err: err}
+		return zero, p.Spec.changedFieldError(err, p.Field, changed.path)
 	}
 
 	if err != nil {
@@ -253,7 +253,7 @@ func (p Patch[E, P, V]) run(
 
 	plan.captureSecrets(in)
 
-	if err = p.mergePlan(ctx, merged, in, plan, pending, o); err != nil {
+	if err = p.mergePlan(ctx, merged, in, plan, mask, pending, o); err != nil {
 		return zero, err
 	}
 
@@ -275,7 +275,7 @@ func (p Patch[E, P, V]) run(
 
 // mergePlan applies the selected input to the private stored-resource copy.
 func (p Patch[E, P, V]) mergePlan(
-	ctx context.Context, merged, in P, plan Plan, pending *DeferredPlan, o *patchOptions,
+	ctx context.Context, merged, in P, plan Plan, mask *fieldmaskpb.FieldMask, pending *DeferredPlan, o *patchOptions,
 ) error {
 	s := p.Spec
 
@@ -303,7 +303,11 @@ func (p Patch[E, P, V]) mergePlan(
 		normalization.collectSecrets(plan.secrets)
 
 		if err = normalization.apply(ctx, p.Field, o); err != nil {
-			return err
+			if pending != nil {
+				mask = pending.raw
+			}
+
+			return s.clientNormalizationError(err, p.Field, mask)
 		}
 	}
 
