@@ -336,9 +336,13 @@ func (s *Spec) clientNormalizationError(err error, field string, mask *fieldmask
 
 	segs, _ := s.resolveRequestPath(raw, &requestPathNames{})
 
-	return &coreerrs.FieldError{
+	clientErr := &coreerrs.FieldError{
 		Field:  behavior.JoinPath(field, clientFieldPath(path, maskPath{raw: raw, segs: segs})),
 		Reason: e.Reason,
-		Err:    s.fieldError(indexedFieldError(e.Err, index, raw, path, e.Reason)),
 	}
+	if e.Err != nil {
+		clientErr.Err = s.fieldError(indexedFieldError(e.Err, index, raw, path, e.Reason))
+	}
+
+	return clientErr
 }
