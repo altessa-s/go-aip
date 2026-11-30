@@ -79,10 +79,13 @@ func (p Plan) Secret(name string, value *string) *string {
 //     holding a server-managed field (OUTPUT_ONLY, IDENTIFIER or IMMUTABLE)
 //     at any depth expanded to its other fields so the replacement keeps the
 //     stored server-managed values;
-//   - otherwise each path, in any spelling of its field segments, must be an
-//     update path ([ResolvePath]) or a top-level secret; unknown paths,
+//   - otherwise each path must be an update path ([ResolvePath]) or a
+//     top-level secret. With [WithJSONPathNames] enabled, field segments
+//     must be unquoted declared names or unambiguous, exact JSON names,
+//     with declared names required for google.protobuf.Any fields. Unknown paths,
 //     paths below a secret and the identity fields named on construction (id,
-//     etag) without an IDENTIFIER annotation are refused. A path naming a
+//     etag) without an IDENTIFIER annotation are refused. The default field
+//     spelling rules are those of [ResolvePath]. A path naming a
 //     message that holds a server-managed field is expanded as "*" expands
 //     one. Every path is resolved and checked on its own before the mask
 //     collapses: a path another path covers ("profile.id" with "profile") is
