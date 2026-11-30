@@ -224,7 +224,7 @@ func (r *maskResolver) resolve(resource proto.Message, raw []string, implied, al
 			return nil
 		}
 
-		return r.expand(r.spec.desc, "", pathOrigin{index: SynthesizedPathIndex})
+		return r.expand(r.spec.desc, "", pathOrigin{index: SynthesizedPathIndex}, false)
 	default:
 		for i, path := range raw {
 			if err := r.resolveExplicit(path, i); err != nil {
@@ -286,7 +286,9 @@ func (r *maskResolver) implied(resource proto.Message) error {
 func (r *maskResolver) resolveExplicit(raw string, index int) error {
 	s := r.spec
 
-	segs, reason := resolveUpdateSegments(s.desc, raw, s.opts)
+	names := requestPathNames{checkKeyQuoting: s.allowed != nil}
+
+	segs, reason := s.resolveRequestPath(raw, &names)
 	if reason != "" {
 		return indexedFieldError(fieldmask.ErrInvalidPath, index, raw, "", reason)
 	}
@@ -295,8 +297,23 @@ func (r *maskResolver) resolveExplicit(raw string, index int) error {
 	segs, target := s.resolutionTarget(segs, depth)
 
 	path := maskpath.Join(segs)
-	if a := s.allowed; a != nil && !a.explicit[raw] {
-		return indexedFieldError(fieldmask.ErrInvalidPath, index, raw, path, fmt.Sprintf("path %q is not allowed", raw))
+	mapSubtree := false
+
+	if a := s.allowed; a != nil {
+		spelling := raw
+		if s.opts.jsonPathNames {
+			// Only fields were renamed. Reattach trailing wildcard tokens
+			// that the schema walk folded into a whole-value selection.
+			spelling = path + strings.Repeat(".*", depth-len(segs))
+		}
+
+		if !a.explicit[spelling] {
+			if !names.terminalMapKey || !a.permitsMapKey(path, segs, target.message != nil) {
+				return indexedFieldError(fieldmask.ErrInvalidPath, index, raw, path, fmt.Sprintf("path %q is not allowed", raw))
+			}
+
+			mapSubtree = target.message != nil
+		}
 	}
 
 	if target.outputOnly || r.seen[path] {
@@ -336,7 +353,7 @@ func (r *maskResolver) resolveExplicit(raw string, index int) error {
 			r.markExpandedMessage(path, target.field, true)
 		}
 
-		err = r.expand(target.message, path, origin)
+		err = r.expand(target.message, path, origin, mapSubtree)
 	default:
 		err = r.add(path, origin)
 	}
@@ -346,6 +363,19 @@ func (r *maskResolver) resolveExplicit(raw string, index int) error {
 	}
 
 	return nil
+}
+
+// permitsMapKey lets a terminal map wildcard match a concrete key. An
+// explicitly scoped key wins, and a narrowed wildcard subtree cannot be used
+// to request a whole message value.
+func (a *allowedMaskPaths) permitsMapKey(path string, segs []string, message bool) bool {
+	if a.paths[path] || a.prefixes[path] {
+		return false
+	}
+
+	wildcard := maskpath.Join(segs[:len(segs)-1]) + ".*"
+
+	return a.explicit[wildcard] && (!message || a.subtrees[wildcard])
 }
 
 type resolutionTarget struct {
@@ -413,9 +443,11 @@ func (s *Spec) resolutionTarget(segs []string, rawDepth int) ([]string, resoluti
 	return segs, target
 }
 
-func (r *maskResolver) expand(md protoreflect.MessageDescriptor, prefix string, origin pathOrigin) error {
+func (r *maskResolver) expand(md protoreflect.MessageDescriptor, prefix string, origin pathOrigin, mapSubtree bool) error {
 	a := r.spec.allowed
-	return r.expandFields(md, prefix, origin, make(map[protoreflect.MessageDescriptor]bool), 0, a == nil || a.subtrees[prefix], populatedExpansion{})
+	unrestricted := mapSubtree || a == nil || a.subtrees[prefix]
+
+	return r.expandFields(md, prefix, origin, make(map[protoreflect.MessageDescriptor]bool), 0, unrestricted, populatedExpansion{})
 }
 
 func (r *maskResolver) expandFields(md protoreflect.MessageDescriptor, prefix string, origin pathOrigin,

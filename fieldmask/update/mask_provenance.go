@@ -68,6 +68,12 @@ func (p maskProvenance) translate(err error, maskField string) error {
 		cloned := *e
 		cloned.Index, cloned.Path = p[e.Index].index, p[e.Index].path
 
+		if count, ok := e.Err.(*elementCountError); ok {
+			cause := *count
+			cause.Path = cloned.Path
+			cloned.Err = &cause
+		}
+
 		return &cloned
 	default:
 		return err

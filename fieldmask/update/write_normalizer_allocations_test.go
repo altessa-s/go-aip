@@ -53,7 +53,7 @@ func TestWriteNormalizerUnsetAllocations(t *testing.T) { //nolint:paralleltest /
 	patch := Patch[proto.Message, proto.Message, *int64]{Spec: spec}
 	ctx := t.Context()
 	options := newPatchOptions()
-	withoutHook := func() error { return patch.mergePlan(ctx, merged, in, plan, nil, options) }
+	withoutHook := func() error { return patch.mergePlan(ctx, merged, in, plan, nil, nil, options) }
 
 	measure := func(merge func() error) float64 {
 		best := math.Inf(1)
