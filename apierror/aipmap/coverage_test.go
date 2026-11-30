@@ -274,6 +274,9 @@ var errorTypes = map[string]expectation{
 		cInvalid, aipmap.ReasonFieldBehaviorViolation,
 	},
 	"fieldmask.ValidationError": {&fieldmask.ValidationError{Path: "a..b", Reason: "empty segment"}, cInvalid, aipmap.ReasonInvalidFieldMask},
+	"filter.FieldRemovalError": {
+		&filter.FieldRemovalError{Field: "status", Operator: filter.OpOr}, cInvalid, aipmap.ReasonInvalidFilter,
+	},
 	"requestid.ReplayedError": {
 		&requestid.ReplayedError{Status: &status.Status{Code: int32(code.Code_ABORTED), Message: "busy"}},
 		code.Code_ABORTED, "ABORTED",

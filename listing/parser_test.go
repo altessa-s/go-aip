@@ -14,6 +14,8 @@ import (
 	"github.com/altessa-s/go-aip/filter"
 	"github.com/altessa-s/go-aip/listing"
 	"github.com/altessa-s/go-aip/orderby"
+
+	filterparser "github.com/altessa-s/go-aip/filter/parser"
 )
 
 type failingFilterParser struct{ err error }
@@ -35,4 +37,39 @@ func TestInjectedParsers(t *testing.T) {
 	require.Equal(t, "custom-v2", s.ContractID())
 	_, err = s.Compile(t.Context(), listing.Request{Filter: "custom"})
 	require.ErrorIs(t, err, cause)
+}
+
+type omitFieldParser struct {
+	parser listing.FilterParser
+	field  string
+}
+
+func (p omitFieldParser) Parse(ctx context.Context, expr string) (filter.Node, error) {
+	node, err := p.parser.Parse(ctx, expr)
+	if err != nil {
+		return nil, err
+	}
+
+	return filter.WithoutField(node, p.field)
+}
+
+func TestCompileWithoutClientField(t *testing.T) {
+	t.Parallel()
+
+	p, err := filterparser.New()
+	require.NoError(t, err)
+
+	s := widgetSchema(t, listing.WithFilterParser(omitFieldParser{parser: p, field: "name"}))
+	restriction := eq("name", "visible")
+	cutoff := eq("name", "current")
+	client := eq("archived", false)
+
+	q, err := s.Compile(t.Context(), listing.Request{
+		Filter:      `name == "requested" && archived == false`,
+		Restriction: restriction,
+		Cutoff:      cutoff,
+	})
+	require.NoError(t, err)
+	require.Equal(t, canonical(t, &filter.BinaryOpNode{Op: filter.OpAnd, Left: client, Right: restriction}), canonical(t, q.Filter))
+	require.Equal(t, canonical(t, cutoff), canonical(t, q.Cutoff()))
 }
