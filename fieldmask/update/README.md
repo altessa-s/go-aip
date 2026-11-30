@@ -104,11 +104,12 @@ Enable `WithJSONPathNames(true)` in `NewSpec` to accept each unquoted field segm
 descriptor JSON name or declared protobuf name. For example, `general.timeZone` matches the
 allow-list entry `general.time_zone`. A path can mix spellings. Declared names take precedence
 over colliding JSON names, and ambiguous JSON names are refused. Map keys, list wildcards,
-and dynamic JSON tails retain their own grammar. A terminal map wildcard such as `attributes.*`
-can match `attributes.someKey`. For a message-valued map, this requires the wildcard to allow a
-whole value and the concrete key to have no narrower configured scope.
+and dynamic JSON tails retain their own grammar. An explicit request for `attributes.someKey`
+requires a matching allow-list entry. Use the declared names for `google.protobuf.Any` fields,
+including `type_url`.
 The spec checks the sent mask's count, byte lengths and depths before resolving field names.
-Expansion and write checks also bound their canonical results. `Plan` and `Patch` interpret the
+The same limits apply to canonical results so the paths produced by expansion and planning
+fit the write path limits. `Plan` and `Patch` interpret the
 same field spellings. Call `ResolveMask` to enforce the allow-list before planning a write.
 
 Request mask refusals carry a `*MaskPathError` with the original spelling and index.
@@ -446,8 +447,10 @@ into a `Plan` by its presence:
 - a mask with no paths (`update_mask` sent empty) is a no-op: the plan is `Empty`, nothing is checked or written and no secret changes;
 - `"*"` alone is a full replacement: every mutable field; a mutable message holding a server-managed field at any depth expands to its other leaves,
   so the replacement keeps those stored values; `"*"` sets a secret the request supplies and never clears an unset one;
-- explicit paths, in any spelling of their field segments, must be update paths (`ResolvePath`: singular messages, map keys and `*` on repeated and
-  map fields) or a top-level secret; unknown paths, paths below a secret and the `id`/`etag` identity fields are refused;
+- explicit paths must be update paths (`ResolvePath` by default) or a top-level secret. With
+  `WithJSONPathNames(true)`, use unquoted declared names or unambiguous, exact descriptor JSON
+  names for field segments. Use declared names for `google.protobuf.Any` fields. Unknown paths,
+  paths below a secret and the `id`/`etag` identity fields are refused;
 - in every mode `OUTPUT_ONLY` paths are dropped; `IMMUTABLE` and `IDENTIFIER` paths are compared with `WithCurrent` (equal dropped, changed refused
   with `ErrProtectedField`, retained for caller comparison and excluded from paths without `WithCurrent`); a `REQUIRED` path left empty, or a `REQUIRED` field left empty in a value written whole,
   is refused with `ErrBehaviorViolation`; a `*` sub-path of a list whose request holds elements, but not as many as the stored list, is refused with
@@ -580,7 +583,7 @@ descendants. Unprotected OUTPUT_ONLY descendants of whole collection replacement
 | `WithStrictDynamicPaths`     | `Option`      | false                                   | Keep paths into `Struct`, `Value` and `ListValue` to AIP-161; deeper paths are rejected in every `PathValidationMode`. |
 | `WithMaxPathDepth`           | `Option`      | fieldmask.DefaultMaxPathDepth (32)      | Bound the segments of a path, `*` and quoted keys included; 0 is unlimited.                                            |
 | `WithMaxPaths`               | `Option`      | fieldmask.DefaultMaxPaths (1000)        | Bound the paths of a mask; 0 is unlimited.                                                                             |
-| `WithMaxPathLength`          | `Option`      | fieldmask.DefaultMaxPathLength (1024)   | Bound the bytes of a raw path; 0 is unlimited.                                                                         |
+| `WithMaxPathLength`          | `Option`      | fieldmask.DefaultMaxPathLength (1024)   | Bound raw and canonical path lengths in bytes; 0 is unlimited.                                                                         |
 | `WithCurrent`                | `Option`      | nil (unknown)                           | The stored resource IMMUTABLE and IDENTIFIER values are compared with (AIP-203).                                       |
 | `WithPathValidation`         | `Option`      | PathValidationEnforce                   | Select PathValidationEnforce, PathValidationWarn, or PathValidationDisabled for `ApplyMask` and `Apply`.               |
 | `WithPathValidationReporter` | `Option`      | nil / unset                             | Observe path validation failures in reporting mode.                                                                    |

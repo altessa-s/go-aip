@@ -37,17 +37,19 @@ type options struct {
 	// declared names and key quoting as [ResolvedMask.Paths]. Backticks quote empty
 	// keys, keys containing a dot or backtick, and literal JSON "*" keys. Double
 	// embedded backticks. Include trailing wildcards when the entry specifies them.
+	// [WithJSONPathNames] also permits exact JSON field names. Each map key
+	// must match the compiled entry, including a wildcard where specified.
 	// Other spellings return a [*MaskPathError] wrapping [fieldmask.ErrInvalidPath].
-	// [WithJSONPathNames] also permits exact JSON field names and concrete keys
-	// matched by a terminal map wildcard.
 	// Passing no paths permits none. List entries must name the whole list.
 	// A listed message expands to its eligible subtree unless descendant entries
 	// narrow the selection. Pass the original mask to the write planner.
 	allowedPaths []string `optgen:"allownull"`
 	// WithJSONPathNames lets a Spec accept an unquoted field segment by its
 	// exact protobuf JSONName as well as by its declared name. The declared
-	// name wins on a collision. A path can mix both spellings. Configure this
-	// option in [NewSpec]. It defaults to false.
+	// name wins on a collision, and a JSON name shared by multiple fields is
+	// ambiguous. A path can mix both spellings. For google.protobuf.Any fields,
+	// use declared names such as type_url. Configure this option in [NewSpec].
+	// It defaults to false.
 	// ResolveMask, Plan and Patch use this spelling policy for explicit paths.
 	// Map keys, wildcards and dynamic tails retain their original interpretation.
 	//
@@ -71,7 +73,9 @@ type options struct {
 	maxPathDepth int `optgen:"default=fieldmask.DefaultMaxPathDepth" optval:"positive=allow_zero"`
 	// WithMaxPaths bounds the paths of a mask. Zero is unlimited; a negative value keeps the default.
 	maxPaths int `optgen:"default=fieldmask.DefaultMaxPaths" optval:"positive=allow_zero"`
-	// WithMaxPathLength bounds the bytes of a raw path. Zero is unlimited; a negative value keeps the default.
+	// WithMaxPathLength bounds path lengths in bytes. Update planning also checks
+	// the canonical paths it produces so they fit the same limit. Zero is
+	// unlimited; a negative value keeps the default.
 	maxPathLength int `optgen:"default=fieldmask.DefaultMaxPathLength" optval:"positive=allow_zero"`
 
 	// current is the stored resource the update applies to, a message of the
