@@ -96,3 +96,33 @@ func TestSanitizedMaskExpansionOrigins(t *testing.T) {
 		}
 	}
 }
+
+func TestMaskProvenanceRebasesElementCountCause(t *testing.T) {
+	t.Parallel()
+
+	count := &elementCountError{Path: "repeated_setting.*.time_zone", Reason: "element counts differ"}
+	original := &MaskPathError{Index: 0, Path: count.Path, Field: "repeated_setting", Err: count}
+	err := &coreerrs.FieldError{Field: "request.mask.paths[0]", Err: original}
+	origins := maskProvenance{{index: 2, path: "repeatedSetting.*.timeZone"}}
+
+	translated := origins.translate(err, "request.mask")
+
+	field, ok := errors.AsType[*coreerrs.FieldError](translated)
+	if !ok || field.Field != "request.mask.paths[2]" {
+		t.Fatalf("mask field was not rebased: %v", translated)
+	}
+
+	path, ok := errors.AsType[*MaskPathError](translated)
+	if !ok || path.Index != 2 || path.Path != origins[0].path || path.Field != original.Field {
+		t.Fatalf("mask coordinates were not rebased: %#v", path)
+	}
+
+	cause, ok := errors.AsType[*elementCountError](translated)
+	if !ok || cause.Path != path.Path || cause.Reason != count.Reason || !errors.Is(translated, ErrElementCountMismatch) {
+		t.Fatalf("element count cause was not rebased: %v", translated)
+	}
+
+	if original.Index != 0 || original.Path != "repeated_setting.*.time_zone" || count.Path != original.Path {
+		t.Fatal("translation mutated the original error")
+	}
+}

@@ -113,7 +113,7 @@ func resolveUpdateSegments(md protoreflect.MessageDescriptor, path string, polic
 // Allow-list matching also requires canonical quoting for non-field segments.
 type requestPathNames struct {
 	checkKeyQuoting bool
-	terminalMapKey  bool
+	noncanonicalKey bool
 }
 
 func (s *Spec) resolveRequestPath(raw string, names *requestPathNames) ([]string, string) {
@@ -137,7 +137,7 @@ func resolveUpdatePath(md protoreflect.MessageDescriptor, path string, policy *o
 
 		if maskpath.IsDynamicMessage(md) {
 			if names != nil && names.checkKeyQuoting && slices.ContainsFunc(segs[i:], noncanonicalKeyQuoting) {
-				return nil, fmt.Sprintf("path %q is not allowed", path)
+				names.noncanonicalKey = true
 			}
 
 			return dynamicUpdateSegments(md, out, segs[i:], path, policy.strictDynamicPaths)
@@ -162,7 +162,7 @@ func resolveUpdatePath(md protoreflect.MessageDescriptor, path string, policy *o
 		case fd.IsList() || fd.IsMap():
 			i++
 
-			key, reason := names.element(fd, segs[i], path, i == len(segs)-1)
+			key, reason := names.element(fd, segs[i], path)
 			if reason != "" {
 				return nil, reason
 			}
@@ -205,19 +205,12 @@ func (names *requestPathNames) lookup(md protoreflect.MessageDescriptor, seg mas
 	return requestFieldByName(md, seg.Text)
 }
 
-func (names *requestPathNames) element(fd protoreflect.FieldDescriptor, seg maskpath.Segment, path string, last bool) (string, string) {
-	key, reason := elementSegment(fd, seg, path)
-	if reason != "" || names == nil {
-		return key, reason
+func (names *requestPathNames) element(fd protoreflect.FieldDescriptor, seg maskpath.Segment, path string) (string, string) {
+	if names != nil && names.checkKeyQuoting && noncanonicalKeyQuoting(seg) {
+		names.noncanonicalKey = true
 	}
 
-	if names.checkKeyQuoting && noncanonicalKeyQuoting(seg) {
-		return "", fmt.Sprintf("path %q is not allowed", path)
-	}
-
-	names.terminalMapKey = last && fd.IsMap() && key != maskpath.Wildcard
-
-	return key, ""
+	return elementSegment(fd, seg, path)
 }
 
 func noncanonicalKeyQuoting(seg maskpath.Segment) bool {
