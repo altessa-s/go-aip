@@ -13,11 +13,6 @@ useDefault = true
 
 [allowlist]
 description = "Verified synthetic fixtures and documentation placeholders"
-paths = [
-    # Local tooling directory (ignored by .gitignore, holds local worktrees):
-    # never committed, may contain documentation examples.
-    '''\.claude/.*''',
-]
 # Documentation example of a relative resource name (the resourcename.FullName doc comment), not a key.
 regexes = [
     '''^publishers/123$''',
