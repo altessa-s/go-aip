@@ -7,10 +7,10 @@ toolchain go1.27.4
 require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.51.0
 	github.com/altessa-s/go-aip v0.3.0
-	github.com/altessa-s/go-aip/backend/clickhouse v0.2.0
-	github.com/altessa-s/go-aip/backend/mariadb v0.2.0
+	github.com/altessa-s/go-aip/backend/clickhouse v0.3.0
+	github.com/altessa-s/go-aip/backend/mariadb v0.3.0
 	github.com/altessa-s/go-aip/backend/mongo v0.3.0
-	github.com/altessa-s/go-aip/backend/postgres v0.2.0
+	github.com/altessa-s/go-aip/backend/postgres v0.3.0
 	github.com/altessa-s/go-aip/backend/sqlbase v0.3.0
 	github.com/altessa-s/go-atlas-core v0.5.0
 	github.com/go-sql-driver/mysql v1.11.0
@@ -33,7 +33,7 @@ require (
 	github.com/Azure/go-ansiterm v0.0.0-20261006220739-8c912ac31dd4 // indirect
 	github.com/ClickHouse/ch-go v0.75.0 // indirect
 	github.com/Microsoft/go-winio v0.6.2 // indirect
-	github.com/altessa-s/go-kryptos v0.2.0 // indirect
+	github.com/altessa-s/go-kryptos v0.2.1 // indirect
 	github.com/altessa-s/go-mongox v0.1.3 // indirect
 	github.com/andybalholm/brotli v1.2.7 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect

@@ -7,7 +7,7 @@ toolchain go1.27.4
 require (
 	cel.dev/cel-go v0.33.4
 	github.com/altessa-s/go-atlas-core v0.5.0
-	github.com/altessa-s/go-kryptos v0.2.0
+	github.com/altessa-s/go-kryptos v0.2.1
 	github.com/shopspring/decimal v1.6.0
 	github.com/stretchr/testify v1.12.1
 	google.golang.org/genproto/googleapis/api v0.0.0-20261123191846-1e707ab9fbc2
