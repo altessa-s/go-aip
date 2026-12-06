@@ -6,7 +6,7 @@ toolchain go1.27.4
 
 require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.51.0
-	github.com/altessa-s/go-aip v0.3.0
+	github.com/altessa-s/go-aip v0.3.1
 	github.com/altessa-s/go-aip/backend/clickhouse v0.3.0
 	github.com/altessa-s/go-aip/backend/mariadb v0.3.0
 	github.com/altessa-s/go-aip/backend/mongo v0.3.0
