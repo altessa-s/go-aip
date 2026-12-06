@@ -13,7 +13,7 @@ require (
 	github.com/altessa-s/go-aip/backend/memory v0.3.1
 	github.com/altessa-s/go-aip/backend/postgres v0.3.0
 	github.com/altessa-s/go-aip/backend/redis v0.3.1
-	github.com/altessa-s/go-aip/backend/sqlbase v0.3.0
+	github.com/altessa-s/go-aip/backend/sqlbase v0.3.1
 	github.com/altessa-s/go-atlas-core v0.5.0
 	github.com/shopspring/decimal v1.6.0
 	github.com/stretchr/testify v1.12.1
