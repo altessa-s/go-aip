@@ -152,6 +152,17 @@ Why ALREADY_EXISTS for a reused ID: AIP-155 leaves the case open. The request is
 arguments that are wrong regardless of state), and retrying cannot help (ABORTED invites a retry, AIP-194), while the ID names a request
 that already exists. Why ABORTED for a request in progress: it is a concurrency conflict that a retry with the same ID resolves.
 
+## Digest of a request
+
+A server may record a request ID in the transaction that makes the change instead of keeping responses in a `Store`, so the key
+and the change commit or roll back together. It then stores a digest of the request's significant fields with the key and
+compares a repeat's digest with it. `Digest` computes one: the SHA-256 of the fields, each prefixed with its length, independent
+of any serializer. The caller renders each field canonically and leaves the request ID out.
+
+```go
+digest := requestid.Digest(cmd.BookID, cmd.Title, cmd.PublishTime.UTC().Format(time.RFC3339Nano))
+```
+
 ## Store contract
 
 ```go
