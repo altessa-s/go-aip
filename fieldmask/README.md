@@ -112,6 +112,17 @@ mask, err := fieldmask.ParsePaths(
 )
 ```
 
+## Update paths
+
+A server that applies an AIP-134 update to its own storage needs the list of paths the update writes. `UpdatePaths` resolves it
+from the request's `update_mask`: `*` alone selects every mutable path, an omitted mask the paths the request populates, and any
+other mask, an empty one included, exactly its own paths. `SetPaths` supplies the populated paths of a resource message: the
+mutable paths, nested ones included, whose fields the message sets, in the order given.
+
+```go
+paths := fieldmask.UpdatePaths(req.GetUpdateMask(), mutable, fieldmask.SetPaths(req.GetBook(), mutable))
+```
+
 ## Errors
 
 | Error                                                                        | Returned by                                                                            | Meaning                                                                                                           |
