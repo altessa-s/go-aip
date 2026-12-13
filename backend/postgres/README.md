@@ -603,9 +603,15 @@ compared under the expected collation explicitly, as outside the contract. With 
 | `NullableSortDirection` | `sqlbase.ListNullableSortDialect` | Sorts a Presence key `ASC NULLS FIRST` or `DESC NULLS LAST`, in queries and indexes, with IS NULL cursors        |
 | `SortKeyExpression`     | `sqlbase.ListSortKeyDialect`      | Selects a uuid sort key as text                                                                                  |
 | `ProbeCount`            | `sqlbase.ListCountDialect`        | Bounds a count probe with `SET LOCAL statement_timeout` in a savepoint; a context deadline outside a transaction |
+| `Probe`                 | `sqlbase.ListProbeDialect`        | Runs a function under the same limit; `sqlbase.WithListScanBudget` bounds a list scan with it                    |
 | `EstimateCount`         | `sqlbase.ListCountDialect`        | The `Plan Rows` estimate of `EXPLAIN (FORMAT JSON)`                                                              |
 
-`ProbeCount` uses a separate cleanup deadline to roll the savepoint back, restoring the previous `statement_timeout` and clearing a canceled
+`Probe` runs a function under a `SET LOCAL statement_timeout` of the given time, rounded up to a millisecond, inside a savepoint, and `ProbeCount` is
+a count query on top of it. A statement the limit stopped reports `done` false and no error, and the function keeps the rows it read before the stop.
+`sqlbase.WithListScanBudget` uses it to bound the time of a `List` call, which returns the rows it collected and a token that resumes after the last
+row it examined (see [time-bounded scans](../sqlbase/README.md#time-bounded-scans)).
+
+`Probe` uses a separate cleanup deadline to roll the savepoint back, restoring the previous `statement_timeout` and clearing a canceled
 statement when the driver keeps the connection open. On a `*sql.DB`, which runs each statement outside a transaction, a context deadline bounds the probe on its
 own connection and no savepoint is sent. Another querier outside a transaction gets the same deadline once PostgreSQL refuses `SAVEPOINT`
 (SQLSTATE 25P01). It reads SQLSTATE from a driver error with a `SQLState() string` method, as pgx and lib/pq errors have.
