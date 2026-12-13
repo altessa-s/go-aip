@@ -182,6 +182,26 @@ func WithListPositionCodec(v pagetoken.PositionCodec) ListEngineOption {
 	}
 }
 
+// WithListScanBudget sets the scanBudget option.
+//
+// scanBudget is the time a List call may spend scanning for a page. When it runs out, List returns the rows it collected, possibly
+// none, and a token that resumes after the last row it examined. Zero disables the budget; a positive value requires a dialect
+// implementing ListProbeDialect and a value shorter than maxTime.
+func WithListScanBudget(v time.Duration) ListEngineOption {
+	return func(o *listOptions) {
+		o.scanBudget = v
+	}
+}
+
+// WithListScanWindow sets the scanWindow option.
+//
+// scanWindow is the number of rows one statement of a budgeted scan examines; it must be positive.
+func WithListScanWindow(v int) ListEngineOption {
+	return func(o *listOptions) {
+		o.scanWindow = v
+	}
+}
+
 // WithListSchemaCheckPolicy sets the schemaCheckPolicy option.
 //
 // schemaCheckPolicy replaces individual built-in schema checks; nil preserves strict defaults.
@@ -351,6 +371,7 @@ func defaultListOptions() *listOptions {
 		kindResolver:       DefaultSQLKind,
 		maxTime:            DefaultMaxTime,
 		positionCodec:      pagetoken.ScalarPositionCodec{},
+		scanWindow:         DefaultScanWindow,
 		tableAlias:         DefaultTableAlias,
 		timestampPrecision: listing.TimestampPrecision,
 	}
