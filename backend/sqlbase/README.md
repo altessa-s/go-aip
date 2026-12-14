@@ -584,6 +584,29 @@ the exact count; when it expires the total is an estimate. It requires a `ListCo
 transaction-local `statement_timeout`, so an expired probe leaves the enclosing transaction usable, and estimates with `EXPLAIN (FORMAT JSON)`.
 Like `Count`, it validates the request, ignores the page token and reads the snapshot of its querier.
 
+### Time-bounded scans
+
+With `WithListScanBudget(d)` a `List` call scans for at most `d`. The page query runs first under half the budget, through the dialect's
+`Probe`; when it finishes, the call behaves as without a budget. Otherwise the engine scans the keyset in windows of `WithListScanWindow` rows
+(`DefaultScanWindow` = 1000) for the rest of the budget. Each window is a statement of the form
+`SELECT <identity>, <sort keys>, <projection>, COALESCE((<filter>), FALSE) FROM <table> AS <alias> WHERE <scope pins> AND <cursor> ORDER BY <keys> LIMIT <window>`,
+so a row the filter rejects is still returned and counted as examined; the filter arguments come first in placeholder numbering. The scan keeps the
+matching rows and stops in one of three ways:
+
+- `size+1` rows matched: the page and its token are those of the normal path, the token following the `size`-th item.
+- A window returns fewer rows than the window size: the collection ended, and there is no token unless more than `size` rows matched.
+- The budget ran out, or a statement hit its time limit: `List` returns the rows matched so far, possibly none, and a token that resumes after
+  the last row it examined, matched or not.
+
+An empty `NextPageToken` alone marks the end of the collection; a page shorter than the page size, even an empty one, can carry a token. When the
+budget runs out before the call examined any row, `List` returns the error it returns on a timeout (`ErrTimeout`), never the position the client
+sent. An engine without a codec issues no tokens and reports that timeout instead of a short page.
+
+The budget needs a dialect implementing `ListProbeDialect` (`NewListEngine` fails with `ErrInvalidSchema` otherwise, as it does for a negative
+budget, a nonpositive window or a budget not shorter than `WithListMaxTime`; PostgreSQL implements it). `Probe(ctx, q, maxTime, fn)` runs `fn`
+under a statement time limit without ending the enclosing transaction, and reports `done` false when the limit stopped a statement of `fn`.
+The transaction coordinator is held for each probe, savepoint cleanup included. `Count` and `BoundedCount` ignore the budget.
+
 `ListHydrated(ctx, engine, subject, req, scope, load, count, countOpts...)` lists a page of keys and calls `load` for a nonempty page.
 The loader must return one row per key in page order. When `count` is set, the result includes the `BoundedCount` total.
 Run it inside one read-only REPEATABLE READ transaction the querier joins, so the rows, next page token and total describe the same state.
@@ -661,7 +684,7 @@ Passing a raw `*sql.Tx` as the querier coordinates operations on that engine. To
 `NewListTransaction(tx)` and pass the same `WithListTransaction(coordinator)` option to each engine. The querier argument can be nil when you
 supply the option. Use `coordinator.Run` for other statements on that transaction, and close their rows before the callback returns.
 
-The coordinator serializes list and count statements through result-set closure. A timed PostgreSQL count holds exclusive access through
+The coordinator serializes list and count statements through result-set closure. A timed PostgreSQL count or scan probe holds exclusive access through
 `SAVEPOINT`, the timeout setting and probe, and `ROLLBACK TO SAVEPOINT` and `RELEASE SAVEPOINT`. Statements issued directly on the raw
 transaction outside the coordinator are outside its control. The caller owns the transaction and must finish it after coordinated operations return.
 
@@ -819,6 +842,8 @@ the same mapping to schema checks.
 | `WithListNarrowIntegers`     | `ListEngineOption` | off                             | PostgreSQL smallint and integer columns for integer fields.                             |
 | `WithListParentKey`          | `ListEngineOption` | ""                              | Explicitly binds a declared scope key to Request.Parent. Empty disables parent binding. |
 | `WithListPositionCodec`      | `ListEngineOption` | pagetoken.ScalarPositionCodec{} | Replace position normalization, comparison, and wire encoding together.                 |
+| `WithListScanBudget`         | `ListEngineOption` | 0 (off)                         | Time budget of one List scan; needs a ListProbeDialect, below MaxTime.                  |
+| `WithListScanWindow`         | `ListEngineOption` | DefaultScanWindow               | Rows one statement of a budgeted scan examines; must be positive.                       |
 | `WithListSchemaCheckPolicy`  | `ListEngineOption` | nil / unset                     | Replaces individual built-in schema checks; nil preserves strict defaults.              |
 | `WithListScopeKeys`          | `ListEngineOption` | nil / unset                     | Require these equality scope keys on every query and bind them into tokens.             |
 | `WithListTableAlias`         | `ListEngineOption` | DefaultTableAlias               | Qualifies sort and cursor columns.                                                      |
@@ -836,6 +861,7 @@ the same mapping to schema checks.
 | `DefaultCountLimit` | `1000`             |
 | `DefaultIDColumn`   | `"id"`             |
 | `DefaultMaxTime`    | `10 * time.Second` |
+| `DefaultScanWindow` | `1000`             |
 | `DefaultTableAlias` | `"_listing"`       |
 
 ### Named values
@@ -879,6 +905,7 @@ the same mapping to schema checks.
 | `ListSortKeyDialect`      | Optional dialect extension rendering the SELECT expression of a non-identity sort key.                                                                                          |
 | `ListNullableSortDialect` | Optional dialect extension that sorts on Presence fields, NULL first ascending and last descending.                                                                             |
 | `ListCountDialect`        | Optional dialect extension that bounds the exact count of BoundedCount and estimates larger totals.                                                                             |
+| `ListProbeDialect`        | Optional dialect extension that runs a function under a statement time limit inside a transaction; a scan budget requires it.                                                   |
 | `ListHydrated`            | Lists a page of keys, loads its rows in key order, and optionally counts the matches.                                                                                          |
 | `HydratedPage`            | A page of loaded rows with an optional bounded total.                                                                                                                           |
 | `Total`                   | The size of a collection from BoundedCount: exact, or a lower bound or estimate when Exact is false.                                                                            |

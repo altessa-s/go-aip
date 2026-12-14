@@ -42,6 +42,10 @@ func validateStorageOptions(cfg *listOptions, schema *listing.Schema) error {
 		return invalid("nil dialect")
 	}
 
+	if err := validateScanOptions(cfg); err != nil {
+		return err
+	}
+
 	if !cfg.dialect.ValidIdentifier(cfg.tableAlias) {
 		return invalid("invalid table alias")
 	}
@@ -264,6 +268,31 @@ func validateSortColumns(schema *listing.Schema, cfg *listOptions, fieldCols map
 
 			seen[column] = true
 		}
+	}
+
+	return nil
+}
+
+// validateScanOptions checks the scan budget and window against the dialect and the time cap.
+func validateScanOptions(cfg *listOptions) error {
+	if cfg.scanBudget < 0 {
+		return invalid("negative scan budget")
+	}
+
+	if cfg.scanWindow <= 0 {
+		return invalid("nonpositive scan window")
+	}
+
+	if cfg.scanBudget == 0 {
+		return nil
+	}
+
+	if _, ok := cfg.dialect.(ListProbeDialect); !ok {
+		return invalid("the dialect cannot bound a scan by time")
+	}
+
+	if cfg.maxTime > 0 && cfg.scanBudget >= cfg.maxTime {
+		return invalid("scan budget must be shorter than the query time limit")
 	}
 
 	return nil
