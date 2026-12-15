@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/altessa-s/go-atlas-core/encoding/keys"
+	"github.com/altessa-s/go-atlas-core/types/decimal128"
 
 	"github.com/altessa-s/go-aip/apierror"
-	"github.com/altessa-s/go-aip/decimal128"
 	"github.com/altessa-s/go-aip/filter"
 	"github.com/altessa-s/go-aip/listing"
 	"github.com/altessa-s/go-aip/pagination/page"

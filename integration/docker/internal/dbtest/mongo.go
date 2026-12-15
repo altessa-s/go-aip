@@ -107,7 +107,7 @@ func (m *mongoEngine) ready(tb testing.TB) {
 	m.once.Do(m.boot)
 
 	if m.skip != "" {
-		tb.Skipf("dbtest: MongoDB needs Docker: %s", m.skip)
+		skipWithoutDocker(tb, fmt.Sprintf("dbtest: MongoDB needs Docker: %s", m.skip))
 	}
 
 	if m.err != nil {

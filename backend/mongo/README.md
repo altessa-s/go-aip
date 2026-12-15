@@ -696,8 +696,8 @@ value the registry encodes whole it is encoded as the driver writes it.
 
 ## Codecs
 
-The backend uses `github.com/altessa-s/go-mongox` for BSON codecs, bounded writes, raw BSON validation, filter preparation, keyset
-pagination and create-only indexes. Applications can configure the registry through the functions below.
+The backend uses `github.com/altessa-s/go-mongox` for BSON codecs, bounded writes, raw BSON validation, filter preparation and
+create-only indexes. Its `keyset` package ([README](keyset/README.md)) reads the signed keyset pages. Applications can configure the registry through the functions below.
 
 `NewRegistry()` returns a BSON registry with the driver's defaults and the codecs of the values go-aip and go-atlas-core define; install it on
 the client (`options.Client().SetRegistry(mongo.NewRegistry())`) so documents are stored the way the value encoding reads them.
@@ -713,7 +713,7 @@ the client (`options.Client().SetRegistry(mongo.NewRegistry())`) so documents ar
 `RegisterDateType[T](reg, opts...)` registers the calendar-date codec for any struct with the fields `Year int`, `Month time.Month` and
 `Day int` (such as `cloud.google.com/go/civil.Date`, which this module does not depend on) and fails with `ErrNotADateType` for another type; a
 date outside years 0–9999, or one its `Valid() bool` method refuses, fails with `ErrInvalidDate`. The decimal codec stores exactly the decimals
-[`decimal128.Fits`](../../decimal128/README.md) accepts (validate input with it), in the form `decimal128.Canonical` returns and reads back.
+[`decimal128.Fits`](https://pkg.go.dev/github.com/altessa-s/go-atlas-core/types/decimal128) accepts (validate input with it), in the form `decimal128.Canonical` returns and reads back.
 
 ## Errors
 
@@ -809,7 +809,7 @@ The filter translator records `filter_mongo_translate_duration_seconds`.
 - [orderby](../../orderby/README.md)
 - [projection](../../projection/README.md) and [projection/projectiontest](../../projection/projectiontest/README.md)
 - [listing](../../listing/README.md) and [listing/listingtest](../../listing/listingtest/README.md)
-- [decimal128](../../decimal128/README.md): which decimals the decimal codec stores, in what form, and the coefficient bound
+- [decimal128](https://pkg.go.dev/github.com/altessa-s/go-atlas-core/types/decimal128) (go-atlas-core): which decimals the decimal codec stores, in what form, and the coefficient bound
 - [mongotest](mongotest/README.md): the shared filter expectations and the explain-plan index checks
 - [backend/sqlbase](../sqlbase/README.md)
 - [filter guide](../../docs/filter.md), [orderby guide](../../docs/orderby.md), [projection guide](../../docs/projection.md),

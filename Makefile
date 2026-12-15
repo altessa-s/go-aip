@@ -21,8 +21,10 @@ TEST_MODULES 			:= integration/crossbackend integration/docker
 # after them the sub-modules released on their own. Test-only modules stay out.
 NESTED_CHECK_MODULES 	:= $(NESTED_MODULES)
 # Released sub-module tags whose breakage against the current root is
-# accepted by nested-build-check, as <tag>@<commit> entries.
-NESTED_BUILD_ACCEPT 	?=
+# accepted by nested-build-check, as <tag>@<commit> entries. The two v0.3.1
+# tags import go-aip/decimal128, which moved to go-atlas-core; the next release
+# of both modules replaces them, and this entry is removed afterwards.
+NESTED_BUILD_ACCEPT 	?= backend/sqlbase/v0.3.1@329ab4eda4e7a49c21daf3d647444e1ff4c7ffd7 backend/mongo/v0.3.1@861d784a5a26b8c51776385b6cb1108597c67321
 export NESTED_BUILD_ACCEPT
 # make release VERSION=vX.Y.Z. VERSION is taken literally (its value is never
 # expanded by make) and the release recipes read it from the environment,

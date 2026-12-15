@@ -62,7 +62,6 @@ Requires Go 1.27 or later.
 | [`unreachable`](unreachable/README.md)                   | AIP-159, AIP-217                   | Unreachable resources: name set with limits and up-scoping, `return_partial_success`, bounded-concurrency fan-out runner, descriptor lint ([guide](docs/unreachable.md))                                                                                                  |
 | [`batch`](batch/README.md)                               | AIP-231, AIP-233, AIP-234, AIP-235 | Batch request checks (size limit, parent and hoisted-field consistency, duplicates, per-item validation with indexed field errors), atomic and partial-success execution in request order, atomic Batch Get with NOT_FOUND on a missing resource ([guide](docs/batch.md)) |
 | [`metrics`](metrics/README.md)                           | –                                  | The `Meter` the parsers and translators record into; `Noop` by default                                                                                                                                                                                                    |
-| [`decimal128`](decimal128/README.md)                     | –                                  | IEEE 754-2008 decimal128 representability, canonical form and coefficient bounds of `decimal.Decimal`: the decimal bounds of `filter` and the MongoDB decimal codec                                                                                                       |
 
 ### Backends
 

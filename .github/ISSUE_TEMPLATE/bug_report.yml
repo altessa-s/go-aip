@@ -42,6 +42,7 @@ body:
         - backend/meili
         - backend/memory
         - backend/mongo
+        - backend/mongo/keyset
         - backend/mongo/mongotest
         - backend/postgres
         - backend/postgres/postgrestest
@@ -50,7 +51,6 @@ body:
         - backend/sqlbase/sqlbasetest
         - backend/sqlbase/sqltype
         - batch
-        - decimal128
         - etag
         - fieldbehavior
         - fieldinfo

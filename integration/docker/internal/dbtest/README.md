@@ -30,7 +30,7 @@ go -C integration/docker test -race -tags integration_docker ./internal/dbtest/ 
 - **Isolation.** Every call creates a database of its own (`aip_000001`, …) and registers a cleanup that closes the pool and drops the
   database, so parallel tests never see each other's tables. A pool holds at most 8 connections; the servers accept at least 500. `Mongo`
   shares one client of the server and drops the database when the test ends.
-- **No Docker, no failure.** When the Docker daemon does not answer, every helper calls `tb.Skip` with the reason. A server that
+- **No Docker, no failure.** When the Docker daemon does not answer, every helper calls `tb.Skip` with the reason. With `AIP_INTEGRATION_STRICT` set to a non-empty value it fails the test instead, so a verification run cannot pass with a suite that did not run. A server that
   cannot start while Docker answers fails the test.
 - **Stopping.** `Run` terminates the containers when the binary ends; the testcontainers reaper (Ryuk) removes them if the binary is
   killed.

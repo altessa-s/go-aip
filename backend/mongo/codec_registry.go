@@ -33,7 +33,7 @@ var ErrNotADateType = bsoncodec.ErrNotADateType
 // exponent outside [-6176, 6111]. The value is never rounded. A coefficient
 // of more than 4096 bits fails before its trailing zeros are folded, in time
 // independent of its size. The codec stores exactly the decimals that
-// go-aip/decimal128.Fits accepts, in the form decimal128.Canonical returns;
+// go-atlas-core/types/decimal128.Fits accepts, in the form decimal128.Canonical returns;
 // validate input with decimal128.Fits to refuse a value before it reaches the
 // store.
 var ErrDecimalOutOfRange = bsoncodec.ErrDecimalOutOfRange
