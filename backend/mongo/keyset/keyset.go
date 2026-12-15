@@ -5,6 +5,7 @@
 package keyset
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -236,29 +237,11 @@ func FindPage[T any](ctx context.Context, coll *mongo.Collection, codec pagetoke
 		_ = cur.Close(closeCtx)
 	}() //nolint:errcheck // read-only cursor
 
-	page := Page[T]{Items: make([]T, 0, min(limit, DefaultPageSize))}
+	page := Page[T]{}
 
-	var last bson.Raw
-
-	more := false
-
-	for cur.Next(ctx) {
-		if int64(len(page.Items)) == limit {
-			more = true
-			break
-		}
-
-		var item T
-		if err = cur.Decode(&item); err != nil {
-			return Page[T]{}, &DecodeError{Err: err}
-		}
-
-		page.Items = append(page.Items, item)
-		last = cur.Current
-	}
-
-	if err = cur.Err(); err != nil {
-		return Page[T]{}, operationError{"keyset: read page", err}
+	last, more, err := readPage(ctx, cur, limit, &page.Items)
+	if err != nil {
+		return Page[T]{}, err
 	}
 
 	if !more || codec == nil {
@@ -275,6 +258,36 @@ func FindPage[T any](ctx context.Context, coll *mongo.Collection, codec pagetoke
 	}
 
 	return page, nil
+}
+
+// readPage decodes up to limit documents of cur into items and reports whether one more follows. It returns an owned copy of
+// the last document of the page, which the position of the next page is read from.
+func readPage[T any](ctx context.Context, cur *mongo.Cursor, limit int64, items *[]T) (last bson.Raw, more bool, err error) {
+	*items = make([]T, 0, min(limit, DefaultPageSize))
+
+	for cur.Next(ctx) {
+		if int64(len(*items)) == limit {
+			return last, true, nil
+		}
+
+		var item T
+		if err = cur.Decode(&item); err != nil {
+			return nil, false, &DecodeError{Err: err}
+		}
+
+		*items = append(*items, item)
+
+		if int64(len(*items)) == limit {
+			// The driver reuses the buffer behind Current on the next advance, which reads the look-ahead document.
+			last = bytes.Clone(cur.Current)
+		}
+	}
+
+	if err = cur.Err(); err != nil {
+		return nil, false, operationError{"keyset: read page", err}
+	}
+
+	return last, false, nil
 }
 
 // sortKeys validates sort and ends it on the configured unique identity,
@@ -321,7 +334,8 @@ func sortKeys(sort bson.D, tiebreakPath string) ([]sortKey, error) {
 // touches a sort field — the field itself, an ancestor or a descendant of it — with anything but plain inclusion or exclusion
 // ($literal, $slice, $elemMatch, an expression, a positional "field.$"), a plain exclusion of a sort field or of a field
 // containing one, and an inclusion projection that names neither a sort field nor a field containing it. "_id" is returned by
-// an inclusion projection unless it is excluded.
+// an inclusion projection unless it is excluded; once the projection names "_id" or one of its descendants, only the paths it
+// selects are returned, so a sort field below "_id" must be covered like any other.
 func checkProjection(projection bson.D, keys []sortKey) error {
 	for _, e := range projection {
 		path := strings.TrimSuffix(e.Key, ".$")
@@ -342,8 +356,8 @@ func checkProjection(projection bson.D, keys []sortKey) error {
 	}
 
 	for _, k := range keys {
-		if k.field == idField || isAncestorPath(idField, k.field) {
-			continue // returned unless excluded, which the loop above refuses
+		if (k.field == idField || isAncestorPath(idField, k.field)) && !namesID(projection) {
+			continue // returned whole unless excluded, which the loop above refuses
 		}
 
 		if !slices.ContainsFunc(projection, func(e bson.E) bool {
@@ -356,6 +370,13 @@ func checkProjection(projection bson.D, keys []sortKey) error {
 	}
 
 	return nil
+}
+
+// namesID reports whether projection has an entry for "_id" or one of its descendants.
+func namesID(projection bson.D) bool {
+	return slices.ContainsFunc(projection, func(e bson.E) bool {
+		return e.Key == idField || isAncestorPath(idField, e.Key)
+	})
 }
 
 // isAncestorPath reports whether the dotted path ancestor contains field.

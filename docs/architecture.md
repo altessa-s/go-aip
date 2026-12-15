@@ -73,6 +73,7 @@ flowchart TB
   end
   subgraph backends["Backends"]
     backend_mongo["backend/mongo"]
+    backend_mongo_keyset["backend/mongo/keyset"]
     backend_postgres["backend/postgres"]
     backend_mariadb["backend/mariadb"]
     backend_clickhouse["backend/clickhouse"]
@@ -104,7 +105,9 @@ flowchart TB
   backend_memory --> listing_evaluation
   backend_mongo --> apierror
   backend_mongo --> filter_evaluator
+  backend_mongo --> backend_mongo_keyset
   backend_mongo --> listing
+  backend_mongo_keyset --> pagination_pagetoken
   backend_postgres --> backend_sqlbase_sqltype
   backend_postgres --> filter_evaluator
   backend_redis --> filter

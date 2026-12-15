@@ -342,6 +342,36 @@ func TestCheckProjection(t *testing.T) {
 	}
 }
 
+func TestCheckProjectionCompositeID(t *testing.T) {
+	t.Parallel()
+
+	keys := []sortKey{{"_id.seq", false}}
+
+	for _, p := range []bson.D{
+		nil,
+		{{Key: "name", Value: 1}},    // _id comes back whole
+		{{Key: "_id.seq", Value: 1}}, // the exact path
+		{{Key: "_id", Value: 1}},     // an ancestor
+		{{Key: "_id.tenant", Value: 1}, {Key: "_id.seq", Value: 1}}, // both paths
+	} {
+		if err := checkProjection(p, keys); err != nil {
+			t.Logf("%v", p)
+			t.Fatal(err)
+		}
+	}
+
+	for _, p := range []bson.D{
+		{{Key: "_id.tenant", Value: 1}},                             // a sibling omits _id.seq
+		{{Key: "name", Value: 1}, {Key: "_id.tenant", Value: true}}, // the same beside another field
+		{{Key: "_id.seq", Value: 0}},
+	} {
+		if got := checkProjection(p, keys); !errors.Is(got, ErrProjection) {
+			t.Logf("%v", p)
+			t.Fatalf("got %v, want %v", got, ErrProjection)
+		}
+	}
+}
+
 // celsius is a filter value only a custom registry can encode.
 type celsius struct{ deg int32 }
 

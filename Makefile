@@ -294,8 +294,8 @@ test-all: coverage ## Run tests with race detector, shuffle, and coverage
 	@rm -f coverage.out
 
 .PHONY: test-integration-docker
-test-integration-docker: ## Run the live database suites (needs Docker; nested module integration/docker)
-	@go -C integration/docker test -race -tags integration_docker -count=1 -timeout 20m ./...
+test-integration-docker: ## Run the live database suites (needs Docker, fails rather than skips without it; nested module integration/docker)
+	@AIP_INTEGRATION_STRICT=1 go -C integration/docker test -race -tags integration_docker -count=1 -timeout 20m ./...
 
 .PHONY: bench
 bench: ## Run all benchmarks

@@ -651,7 +651,7 @@ millisecond by default); an unaligned date fails the page instead of issuing a t
 (1) Classified through `apierror.Classify`: the failure reads as and matches the category alone, so an `apierror.Mapper` classifies it by the
 category and a decoder that returns a page-token, deadline or field error does not turn a stored record into a client error; errors.Is and
 errors.As no longer reach the decode error (a decoder's `context.DeadlineExceeded` does not match). `apierror.HiddenCause` retains the typed
-error for logs. A go-mongox decode error exposes the decoder error through `Unwrap`. Its message omits the stored value.
+error for logs. A keyset.DecodeError exposes the decoder error through `Unwrap`. Its message omits the stored value.
 The whole decoding failure is classified, even when its chain already holds a classified error, so no cause joined with that one reaches the
 mapper.
 
