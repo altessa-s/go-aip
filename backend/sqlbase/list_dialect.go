@@ -165,6 +165,16 @@ type ListCountDialect interface {
 	EstimateCount(ctx context.Context, q Querier, query string, args []any) (int64, error)
 }
 
+// ListProbeDialect is an optional extension of a [ListDialect] that bounds a statement by time without ending the enclosing
+// transaction. A list engine with a scan budget ([WithListScanBudget]) requires it.
+type ListProbeDialect interface {
+	// Probe calls fn, which issues its statements on q with the context it receives, under a statement time limit of maxTime. Fn
+	// must close its result sets before it returns and return the error of the statement that failed. A statement stopped by the limit
+	// reports done false and no error, leaves an enclosing transaction usable, and keeps whatever fn collected before the stop. Any other
+	// error ends the probe and is returned with done false.
+	Probe(ctx context.Context, q Querier, maxTime time.Duration, fn func(ctx context.Context) error) (done bool, err error)
+}
+
 // sortKeySelect renders the SELECT expression of a non-identity sort key.
 func (l *ListEngine[T]) sortKeySelect(k ListOrderKey) string {
 	col := l.quote(k.Column)

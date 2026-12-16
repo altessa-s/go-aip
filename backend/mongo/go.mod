@@ -2,12 +2,13 @@ module github.com/altessa-s/go-aip/backend/mongo
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/altessa-s/go-aip v0.3.1
-	github.com/altessa-s/go-atlas-core v0.5.0
-	github.com/altessa-s/go-mongox v0.1.3
+	github.com/altessa-s/go-atlas-core v0.5.1
+	github.com/altessa-s/go-atlas-core/types/decimal128 v0.5.1
+	github.com/altessa-s/go-mongox v0.2.0
 	github.com/shopspring/decimal v1.6.0
 	github.com/stretchr/testify v1.12.1
 	go.mongodb.org/mongo-driver/v2 v2.10.1

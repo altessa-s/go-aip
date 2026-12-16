@@ -19,7 +19,7 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	"github.com/altessa-s/go-aip/decimal128"
+	"github.com/altessa-s/go-atlas-core/types/decimal128"
 )
 
 // ErrUnsortableValue is returned by [NewSortValue] for a value that is not a sortable scalar: nil, a nil pointer, or a value of a

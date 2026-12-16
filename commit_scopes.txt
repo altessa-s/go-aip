@@ -21,6 +21,7 @@ backend/mariadb/mariadbtest          # MariaDB conformance expectations for test
 backend/meili                        # Meilisearch filter, order and projection
 backend/memory                       # In-memory order, projection and listing engine
 backend/mongo                        # MongoDB filter, order, projection, schema, list engine, value encoding and BSON codecs
+backend/mongo/keyset                 # MongoDB keyset pages with signed continuation tokens
 backend/mongo/mongotest              # MongoDB conformance expectations and index plan assertions for tests
 backend/postgres                     # PostgreSQL filter, order, projection, schema and listing
 backend/postgres/postgrestest        # PostgreSQL conformance expectations for tests
@@ -29,7 +30,6 @@ backend/sqlbase                      # Shared SQL building, schema, value decodi
 backend/sqlbase/sqlbasetest          # Scripted database/sql driver for SQL dialect tests
 backend/sqlbase/sqltype              # Type checker and literal model of the schema-aware SQL translators
 batch                                # AIP-231/233/234/235 batch method helpers
-decimal128                           # IEEE 754 decimal128 representability and canonical form of decimals
 etag                                 # AIP-154 entity tags: formatting, parsing and preconditions
 fieldbehavior                        # AIP-203 field behavior enforcement
 fieldinfo                            # AIP-202 field formats (google.api.field_info)

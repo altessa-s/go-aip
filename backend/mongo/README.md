@@ -552,7 +552,7 @@ literal substring matching.
 
 `NewListEngine[D](coll, signer, schema, opts...)` is the MongoDB engine of the [`listing`](../../listing/README.md) contract (`listing.Engine[D,
 bson.D]`): `List(ctx, subject, req, scope)` compiles the request with the schema, translates its filter with the filter translator of this package, ANDs
-it with the caller's `scope` and reads one keyset page with a plain `find` (the sort, `limit` page size + 1, one batch), decoding the documents into
+it with the caller's `scope` and reads one keyset page with a plain `find` (the sort, `limit` page size + 1 and a batch size that holds the page with its look-ahead document; the server may still split it by bytes), decoding the documents into
 `D`. The page token carries the sort values of the last document as BSON, so native identity types (ObjectID, integers, strings) keep their BSON order,
 and is bound to subject, the parent, the schema's contract ID, the marshaled filter (scope included) and the sort. A `bson.M` or `map[string]any` of
 several entries in the scope or the filter, at any depth, is encoded as its entries in key order, since the driver encodes a map in an order that varies
@@ -651,7 +651,7 @@ millisecond by default); an unaligned date fails the page instead of issuing a t
 (1) Classified through `apierror.Classify`: the failure reads as and matches the category alone, so an `apierror.Mapper` classifies it by the
 category and a decoder that returns a page-token, deadline or field error does not turn a stored record into a client error; errors.Is and
 errors.As no longer reach the decode error (a decoder's `context.DeadlineExceeded` does not match). `apierror.HiddenCause` retains the typed
-error for logs. A go-mongox decode error exposes the decoder error through `Unwrap`. Its message omits the stored value.
+error for logs. A keyset.DecodeError exposes the decoder error through `Unwrap`. Its message omits the stored value.
 The whole decoding failure is classified, even when its chain already holds a classified error, so no cause joined with that one reaches the
 mapper.
 
@@ -696,8 +696,8 @@ value the registry encodes whole it is encoded as the driver writes it.
 
 ## Codecs
 
-The backend uses `github.com/altessa-s/go-mongox` for BSON codecs, bounded writes, raw BSON validation, filter preparation, keyset
-pagination and create-only indexes. Applications can configure the registry through the functions below.
+The backend uses `github.com/altessa-s/go-mongox` for BSON codecs, bounded writes, raw BSON validation, filter preparation and
+create-only indexes. Its `keyset` package ([README](keyset/README.md)) reads the signed keyset pages. Applications can configure the registry through the functions below.
 
 `NewRegistry()` returns a BSON registry with the driver's defaults and the codecs of the values go-aip and go-atlas-core define; install it on
 the client (`options.Client().SetRegistry(mongo.NewRegistry())`) so documents are stored the way the value encoding reads them.
@@ -713,7 +713,7 @@ the client (`options.Client().SetRegistry(mongo.NewRegistry())`) so documents ar
 `RegisterDateType[T](reg, opts...)` registers the calendar-date codec for any struct with the fields `Year int`, `Month time.Month` and
 `Day int` (such as `cloud.google.com/go/civil.Date`, which this module does not depend on) and fails with `ErrNotADateType` for another type; a
 date outside years 0–9999, or one its `Valid() bool` method refuses, fails with `ErrInvalidDate`. The decimal codec stores exactly the decimals
-[`decimal128.Fits`](../../decimal128/README.md) accepts (validate input with it), in the form `decimal128.Canonical` returns and reads back.
+[`decimal128.Fits`](https://pkg.go.dev/github.com/altessa-s/go-atlas-core/types/decimal128) accepts (validate input with it), in the form `decimal128.Canonical` returns and reads back.
 
 ## Errors
 
@@ -809,7 +809,7 @@ The filter translator records `filter_mongo_translate_duration_seconds`.
 - [orderby](../../orderby/README.md)
 - [projection](../../projection/README.md) and [projection/projectiontest](../../projection/projectiontest/README.md)
 - [listing](../../listing/README.md) and [listing/listingtest](../../listing/listingtest/README.md)
-- [decimal128](../../decimal128/README.md): which decimals the decimal codec stores, in what form, and the coefficient bound
+- [decimal128](https://pkg.go.dev/github.com/altessa-s/go-atlas-core/types/decimal128) (go-atlas-core): which decimals the decimal codec stores, in what form, and the coefficient bound
 - [mongotest](mongotest/README.md): the shared filter expectations and the explain-plan index checks
 - [backend/sqlbase](../sqlbase/README.md)
 - [filter guide](../../docs/filter.md), [orderby guide](../../docs/orderby.md), [projection guide](../../docs/projection.md),

@@ -7,14 +7,15 @@ package sqlbase
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/altessa-s/go-atlas-core/encoding/keys"
+	"github.com/altessa-s/go-atlas-core/types/decimal128"
 
 	"github.com/altessa-s/go-aip/apierror"
-	"github.com/altessa-s/go-aip/decimal128"
 	"github.com/altessa-s/go-aip/filter"
 	"github.com/altessa-s/go-aip/listing"
 	"github.com/altessa-s/go-aip/pagination/page"
@@ -28,8 +29,10 @@ import (
 // static SQL around the WHERE clause.
 type listPlan struct {
 	keys []ListOrderKey
-	// selectSQL is "SELECT <identity>, <sort keys>, <projection> FROM <table> AS <alias> WHERE ".
-	selectSQL string
+	// selectList is "SELECT <identity>, <sort keys>, <projection>".
+	selectList string
+	// fromSQL is " FROM <table> AS <alias> WHERE ".
+	fromSQL string
 	// orderSQL is " ORDER BY <keys>".
 	orderSQL string
 }
@@ -121,11 +124,13 @@ func (l *ListEngine[T]) buildSelect(keysOrder []ListOrderKey) *listPlan {
 		sel.WriteString(l.quote(c))
 	}
 
-	sel.WriteString(" FROM ")
-	sel.WriteString(l.from)
-	sel.WriteString(" AS ")
-	sel.WriteString(alias)
-	sel.WriteString(" WHERE ")
+	var from strings.Builder
+
+	from.WriteString(" FROM ")
+	from.WriteString(l.from)
+	from.WriteString(" AS ")
+	from.WriteString(alias)
+	from.WriteString(" WHERE ")
 
 	var ord strings.Builder
 
@@ -143,7 +148,7 @@ func (l *ListEngine[T]) buildSelect(keysOrder []ListOrderKey) *listPlan {
 		ord.WriteString(l.direction(k))
 	}
 
-	return &listPlan{keys: keysOrder, selectSQL: sel.String(), orderSQL: ord.String()}
+	return &listPlan{keys: keysOrder, selectList: sel.String(), fromSQL: from.String(), orderSQL: ord.String()}
 }
 
 // preparedList holds the compiled collection predicate and order before any cursor is resolved.
@@ -236,12 +241,23 @@ func (l *ListEngine[T]) List(ctx context.Context, subject string, req listing.Re
 		return page.Page[T]{}, err
 	}
 
-	query := l.opts.dialect.LimitSelect(plan.selectSQL+where+plan.orderSQL, q.Size+1)
+	query := l.opts.dialect.LimitSelect(plan.selectList+plan.fromSQL+where+plan.orderSQL, q.Size+1)
 
 	qctx, cancel := corecontext.WithMaxTimeout(ctx, l.opts.maxTime)
 	defer cancel()
 
-	items, last, hasMore, err := l.queryPage(ctx, qctx, query, args, p)
+	var (
+		items   []T
+		last    pagetoken.Position
+		hasMore bool
+	)
+
+	if l.opts.scanBudget > 0 {
+		items, last, hasMore, err = l.queryBudgeted(ctx, qctx, query, args, p, pos)
+	} else {
+		items, last, hasMore, err = l.queryPage(ctx, qctx, query, args, p)
+	}
+
 	if err != nil {
 		return page.Page[T]{}, err
 	}
@@ -272,23 +288,47 @@ func (l *ListEngine[T]) queryPage(ctx, qctx context.Context, query string, args 
 
 	defer l.tx.release()
 
+	items, last, hasMore, err := l.readPage(qctx, query, args, p)
+	if err != nil {
+		return nil, pagetoken.Position{}, false, l.queryError(ctx, qctx, err, filtered)
+	}
+
+	return items, last, hasMore, nil
+}
+
+// scanFailure marks an error of reading a row, as opposed to one of running the statement.
+type scanFailure struct{ error }
+
+func (e scanFailure) Unwrap() error { return e.error }
+
+// readPage runs the page query on qctx and scans its rows. Its errors are unclassified: [ListEngine.queryError] classifies them.
+func (l *ListEngine[T]) readPage(qctx context.Context, query string, args []any, p preparedList) ([]T, pagetoken.Position, bool, error) {
 	rows, err := l.q.QueryContext(qctx, query, args...)
 	if err != nil {
-		return nil, pagetoken.Position{}, false, l.mapError(ctx, qctx, err, filtered)
+		return nil, pagetoken.Position{}, false, err
 	}
 
 	defer func() { _ = rows.Close() }()
 
 	items, last, hasMore, err := l.scanPage(rows, p.plan.keys, p.query.Size)
 	if err != nil {
-		return nil, pagetoken.Position{}, false, l.scanError(ctx, qctx, err, filtered)
+		return nil, pagetoken.Position{}, false, scanFailure{err}
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, pagetoken.Position{}, false, l.mapError(ctx, qctx, err, filtered)
+		return nil, pagetoken.Position{}, false, err
 	}
 
 	return items, last, hasMore, nil
+}
+
+// queryError classifies an error of [ListEngine.readPage].
+func (l *ListEngine[T]) queryError(ctx, qctx context.Context, err error, filtered bool) error {
+	if sf, ok := errors.AsType[scanFailure](err); ok {
+		return l.scanError(ctx, qctx, sf.error, filtered)
+	}
+
+	return l.mapError(ctx, qctx, err, filtered)
 }
 
 // bindings returns the token bindings of a request.
@@ -364,18 +404,7 @@ func (l *ListEngine[T]) buildWhere(filterSQL string, args []any, pins []pin, key
 // of the cursor keys are shared by all rows; every other row only passes the cheap boundary checks of checkRow.
 func (l *ListEngine[T]) scanPage(rows *sql.Rows, keysOrder []ListOrderKey, size int) ([]T, pagetoken.Position, bool, error) {
 	n := len(keysOrder)
-
-	sinks := make([]any, n, n+len(l.columns))
-	sinks[0] = sortDestination(keysOrder[n-1].StorageKind)
-
-	for i, k := range keysOrder[:n-1] {
-		if k.Field.Presence {
-			sinks[i+1] = nullableSortDestination(k.StorageKind)
-		} else {
-			sinks[i+1] = sortDestination(k.StorageKind)
-		}
-	}
-
+	sinks := l.keySinks(keysOrder, len(l.columns))
 	items := make([]T, 0, size+1)
 
 	var last pagetoken.Position
@@ -408,6 +437,24 @@ func (l *ListEngine[T]) scanPage(rows *sql.Rows, keysOrder []ListOrderKey, size 
 	}
 
 	return items, last, hasMore, nil
+}
+
+// keySinks returns the scan destinations of the identity and the non-identity keys of keysOrder, with room for extra more.
+func (l *ListEngine[T]) keySinks(keysOrder []ListOrderKey, extra int) []any {
+	n := len(keysOrder)
+
+	sinks := make([]any, n, n+extra)
+	sinks[0] = sortDestination(keysOrder[n-1].StorageKind)
+
+	for i, k := range keysOrder[:n-1] {
+		if k.Field.Presence {
+			sinks[i+1] = nullableSortDestination(k.StorageKind)
+		} else {
+			sinks[i+1] = sortDestination(k.StorageKind)
+		}
+	}
+
+	return sinks
 }
 
 // position builds the cursor position of a scanned row. dests holds the identity destination followed by those of

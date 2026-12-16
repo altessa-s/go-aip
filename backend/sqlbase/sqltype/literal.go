@@ -15,8 +15,9 @@ import (
 
 	"github.com/shopspring/decimal"
 
+	"github.com/altessa-s/go-atlas-core/types/decimal128"
+
 	"github.com/altessa-s/go-aip/backend/sqlbase"
-	"github.com/altessa-s/go-aip/decimal128"
 	"github.com/altessa-s/go-aip/filter"
 )
 

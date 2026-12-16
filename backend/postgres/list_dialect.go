@@ -23,6 +23,7 @@ import (
 var (
 	_ sqlbase.ListDialect             = ListDialect{}
 	_ sqlbase.ListCountDialect        = ListDialect{}
+	_ sqlbase.ListProbeDialect        = ListDialect{}
 	_ sqlbase.ListNullableSortDialect = ListDialect{}
 	_ sqlbase.ListSortKeyDialect      = ListDialect{}
 )

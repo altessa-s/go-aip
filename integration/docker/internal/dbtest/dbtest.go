@@ -104,6 +104,21 @@ func Run(m *testing.M) int {
 	return code
 }
 
+// strictEnv names the environment variable that makes a missing Docker fail a test instead of skipping it. The release verification
+// sets it, so a live suite that did not run cannot pass unnoticed.
+const strictEnv = "AIP_INTEGRATION_STRICT"
+
+// skipWithoutDocker skips tb with msg, or fails it with msg when [strictEnv] is set.
+func skipWithoutDocker(tb testing.TB, msg string) {
+	tb.Helper()
+
+	if os.Getenv(strictEnv) != "" {
+		tb.Fatalf("%s (%s is set)", msg, strictEnv)
+	}
+
+	tb.Skip(msg)
+}
+
 // open returns a connection pool to a new database on e's server, started on first use, and registers its cleanup on tb. It
 // skips tb when Docker is unreachable and fails it when the server cannot start or the database cannot be created.
 func (e *engine) open(tb testing.TB) *sql.DB {
@@ -112,7 +127,7 @@ func (e *engine) open(tb testing.TB) *sql.DB {
 	e.once.Do(e.boot)
 
 	if e.skip != "" {
-		tb.Skipf("dbtest: %s needs Docker: %s", e.name, e.skip)
+		skipWithoutDocker(tb, fmt.Sprintf("dbtest: %s needs Docker: %s", e.name, e.skip))
 	}
 
 	if e.err != nil {

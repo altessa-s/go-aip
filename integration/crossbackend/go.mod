@@ -2,19 +2,19 @@ module github.com/altessa-s/go-aip/integration/crossbackend
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/altessa-s/go-aip v0.3.1
-	github.com/altessa-s/go-aip/backend/clickhouse v0.3.0
+	github.com/altessa-s/go-aip/backend/clickhouse v0.3.1
 	github.com/altessa-s/go-aip/backend/lua v0.3.1
-	github.com/altessa-s/go-aip/backend/mariadb v0.3.0
+	github.com/altessa-s/go-aip/backend/mariadb v0.3.1
 	github.com/altessa-s/go-aip/backend/meili v0.3.1
 	github.com/altessa-s/go-aip/backend/memory v0.3.1
-	github.com/altessa-s/go-aip/backend/postgres v0.3.0
+	github.com/altessa-s/go-aip/backend/postgres v0.3.1
 	github.com/altessa-s/go-aip/backend/redis v0.3.1
 	github.com/altessa-s/go-aip/backend/sqlbase v0.3.1
-	github.com/altessa-s/go-atlas-core v0.5.0
+	github.com/altessa-s/go-atlas-core v0.5.1
 	github.com/shopspring/decimal v1.6.0
 	github.com/stretchr/testify v1.12.1
 	github.com/yuin/gopher-lua v1.1.2
@@ -24,6 +24,7 @@ require (
 require (
 	cel.dev/cel-go v0.33.4 // indirect
 	cel.dev/expr v0.25.1 // indirect
+	github.com/altessa-s/go-atlas-core/types/decimal128 v0.5.1 // indirect
 	github.com/altessa-s/go-kryptos v0.2.1 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect

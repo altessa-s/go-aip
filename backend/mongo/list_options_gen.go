@@ -84,7 +84,8 @@ func WithListParentKey(v string) ListEngineOption {
 
 // WithListProjection sets the projection option.
 //
-// projection limits the returned fields; it must keep every sort field and the tie-breaker.
+// projection limits the returned fields; it must keep every sort field and the tie-breaker. It is encoded with the registry
+// option and the default BSON options, like the filter, so its selectors are checked as the server receives them.
 func WithListProjection(v bson.D) ListEngineOption {
 	return func(o *listOptions) {
 		o.projection = v

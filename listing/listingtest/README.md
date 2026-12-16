@@ -27,7 +27,7 @@ values; `WithSignerFactory` replaces the test signer. Fixture builders, Values, 
 | MongoDB    | `integration/docker/mongo/list_test.go`, against a live server                          |
 
 The SQL and MongoDB runs live in the test-only module [`integration/docker`](../../integration/docker/README.md), build only with the
-`integration_docker` tag and start their server in Docker (each run skips without Docker): `make test-integration-docker`, or
+`integration_docker` tag and start their server in Docker (a direct run skips without Docker; `make test-integration-docker` fails instead): `make test-integration-docker`, or
 `go -C integration/docker test -race -tags integration_docker ./...`. Each stores the fixture under the listing storage contract of its backend;
 a SQL `EnsureIndexes` (which runs `CheckSchema` first) must accept the table, and the MongoDB run also checks every order against its index
 with explain.

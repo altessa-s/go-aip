@@ -2,14 +2,15 @@ module github.com/altessa-s/go-aip/backend/sqlbase
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/altessa-s/go-aip v0.3.1
-	github.com/altessa-s/go-aip/backend/clickhouse v0.3.0
-	github.com/altessa-s/go-aip/backend/mariadb v0.3.0
-	github.com/altessa-s/go-aip/backend/postgres v0.3.0
-	github.com/altessa-s/go-atlas-core v0.5.0
+	github.com/altessa-s/go-aip/backend/clickhouse v0.3.1
+	github.com/altessa-s/go-aip/backend/mariadb v0.3.1
+	github.com/altessa-s/go-aip/backend/postgres v0.3.1
+	github.com/altessa-s/go-atlas-core v0.5.1
+	github.com/altessa-s/go-atlas-core/types/decimal128 v0.5.1
 	github.com/shopspring/decimal v1.6.0
 	github.com/stretchr/testify v1.12.1
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261123191846-1e707ab9fbc2

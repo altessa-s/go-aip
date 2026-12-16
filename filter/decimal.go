@@ -11,7 +11,7 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	"github.com/altessa-s/go-aip/decimal128"
+	"github.com/altessa-s/go-atlas-core/types/decimal128"
 
 	coreerrs "github.com/altessa-s/go-atlas-core/errors"
 )

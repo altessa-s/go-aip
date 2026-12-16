@@ -44,7 +44,8 @@ type listOptions struct {
 	indexNames map[string]string
 	// maxTime caps one list query (find); exceeding it is ErrTimeout. Zero relies on the caller's context deadline only.
 	maxTime time.Duration `optgen:"default=DefaultMaxTime" optval:"nonpositive"`
-	// projection limits the returned fields; it must keep every sort field and the tie-breaker.
+	// projection limits the returned fields; it must keep every sort field and the tie-breaker. It is encoded with the registry
+	// option and the default BSON options, like the filter, so its selectors are checked as the server receives them.
 	projection bson.D
 	// registry encodes the filter the page token binds and the server receives, and the scope pins; pass the registry of the
 	// collection's client when it is not NewRegistry. Nil uses NewRegistry.

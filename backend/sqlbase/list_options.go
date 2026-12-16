@@ -18,6 +18,9 @@ import (
 // DefaultMaxTime is the default time limit of one list query.
 const DefaultMaxTime = 10 * time.Second
 
+// DefaultScanWindow is the default number of rows one statement of a time-bounded scan examines ([WithListScanWindow]).
+const DefaultScanWindow = 1000
+
 // DefaultIDColumn is the default name of the identity column.
 const DefaultIDColumn = "id"
 
@@ -79,6 +82,12 @@ type listOptions struct {
 	idType            IDType        `optgen:"default=IDNative"`
 	scopeKeys         []string      `optgen:"strings,unique,trim"`
 	maxTime           time.Duration `optgen:"default=DefaultMaxTime" optval:"nonpositive"`
+	// scanBudget is the time a List call may spend scanning for a page. When it runs out, List returns the rows it collected, possibly
+	// none, and a token that resumes after the last row it examined. Zero disables the budget; a positive value requires a dialect
+	// implementing ListProbeDialect and a value shorter than maxTime.
+	scanBudget time.Duration `optval:"nonpositive"`
+	// scanWindow is the number of rows one statement of a budgeted scan examines; it must be positive.
+	scanWindow int `optgen:"default=DefaultScanWindow"`
 	// dialect is the required dialect argument of NewListEngine.
 	dialect      ListDialect  `opt:"-"`
 	arrayStorage ArrayStorage `opt:"ArrayStorage"`

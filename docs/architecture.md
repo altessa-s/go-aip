@@ -7,9 +7,9 @@ The package list and the AIP coverage are in the [README](../README.md); the con
 
 | Layer                    | Packages                                                                                                                                           | Role                                                                                                                                                                    |
 |--------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Standard-method helpers  | `apierror`, `batch`, `requestid`, `resourcename`, `state`, `unreachable`, `pagination/page`, `pagination/pagetoken`, `metrics`                     | These helpers can use internal packages, and `pagination/pagetoken` imports the leaf package `decimal128`. Services can use any helper without linking the DSL stack. |
+| Standard-method helpers  | `apierror`, `batch`, `requestid`, `resourcename`, `state`, `unreachable`, `pagination/page`, `pagination/pagetoken`, `metrics`                     | These helpers can use internal packages, and `pagination/pagetoken` imports the go-atlas-core module `types/decimal128`. Services can use any helper without linking the DSL stack. |
 | Protobuf message helpers | `fieldinfo`, `fieldbehavior`, `etag`, `fieldmask` (`update`, `extract`), `validateonly`                                                            | Checks and updates of protobuf messages driven by descriptors and annotations                                                                                           |
-| Request DSLs (core)      | `fieldpolicy`, `decimal128`, `filter` (+ `parser`, `evaluator`, `functions`, `regexanchor`), `orderby`, `projection` (+ `protopath`), `softdelete` | The AST, the policies, the limits, the translator contracts (ports) and the errors of `filter`, `order_by` and read masks, the decimal128 range of decimals; no backend |
+| Request DSLs (core)      | `fieldpolicy`, `filter` (+ `parser`, `evaluator`, `functions`, `regexanchor`), `orderby`, `projection` (+ `protopath`), `softdelete` | The AST, the policies, the limits, the translator contracts (ports) and the errors of `filter`, `order_by` and read masks, no backend |
 | Listing contract         | `listing`, `listing/evaluation`                                                                                                                    | The immutable list schema and profile, the `listing.Engine` contract and the portable proto3 evaluator profile                                                          |
 | Error mapping            | `apierror/aipmap`                                                                                                                                  | Maps every go-aip and go-atlas-core sentinel to a code and reason; it imports most of the library by design                                                             |
 | SQL dialect kit          | `backend/sqlbase`, `backend/sqlbase/sqltype`, `backend/sqlbase/sqlbasetest`                                                                        | Dialect-generic SQL: predicate builder, schema, decoder, order, projection and keyset list engine; the type checker; the scripted driver                                |
@@ -19,7 +19,7 @@ The package list and the AIP coverage are in the [README](../README.md); the con
 The `internal/` packages of the root module (`behavior`, `literalvalue`, `lru`, `telemetry`, `typename`, `filter/internal/regexcache`,
 `maskpath`, `maskwalk`, `maskmerge`) are shared building blocks of the layers above and import no exported go-aip
 package except `metrics`. The MongoDB backend keeps BSON struct field lookup in `internal/bsonstruct` and uses go-mongox for BSON
-codecs, bounded writes, raw validation, filter preparation, keyset pagination and index creation.
+codecs, bounded writes, raw validation, filter preparation and index creation, and hosts the keyset pagination in `backend/mongo/keyset`.
 
 ### Dependency graph
 
@@ -52,7 +52,6 @@ flowchart TB
   end
   subgraph dsl["Request DSLs"]
     fieldpolicy["fieldpolicy"]
-    decimal128["decimal128"]
     filter["filter"]
     filter_parser["filter/parser"]
     filter_evaluator["filter/evaluator"]
@@ -74,6 +73,7 @@ flowchart TB
   end
   subgraph backends["Backends"]
     backend_mongo["backend/mongo"]
+    backend_mongo_keyset["backend/mongo/keyset"]
     backend_postgres["backend/postgres"]
     backend_mariadb["backend/mariadb"]
     backend_clickhouse["backend/clickhouse"]
@@ -105,7 +105,9 @@ flowchart TB
   backend_memory --> listing_evaluation
   backend_mongo --> apierror
   backend_mongo --> filter_evaluator
+  backend_mongo --> backend_mongo_keyset
   backend_mongo --> listing
+  backend_mongo_keyset --> pagination_pagetoken
   backend_postgres --> backend_sqlbase_sqltype
   backend_postgres --> filter_evaluator
   backend_redis --> filter
@@ -118,7 +120,6 @@ flowchart TB
   fieldbehavior --> fieldinfo
   fieldmask_update --> etag
   fieldmask_update --> fieldmask
-  filter --> decimal128
   filter --> fieldpolicy
   filter --> filter_regexanchor
   filter --> metrics
@@ -134,7 +135,6 @@ flowchart TB
   listing_evaluation --> listing
   orderby --> fieldpolicy
   orderby --> metrics
-  pagination_pagetoken --> decimal128
   projection --> fieldpolicy
   projection --> metrics
   projection_protopath --> projection
@@ -233,7 +233,7 @@ evaluator and every filter translator (PostgreSQL, MariaDB, ClickHouse, MongoDB,
 
 The live suites start each server with testcontainers-go and compare the rows it selects with the evaluator's selection over
 `filtertest.ConformanceRecords` (for MongoDB, the evaluator with the MongoDB profile), so a translator that renders a valid query with different
-semantics fails there. Each test skips when Docker does not answer.
+semantics fails there. A direct run skips each test when Docker does not answer; `make test-integration-docker` sets `AIP_INTEGRATION_STRICT=1` and fails instead.
 
 ## Modules
 
