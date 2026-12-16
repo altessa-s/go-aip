@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math/big"
 	"reflect"
 	"slices"
 	"strconv"
@@ -536,9 +537,15 @@ func isSliceOperand(v any) bool {
 // plainProjection reports whether v is a plain inclusion or exclusion (plain), and which (include).
 func plainProjection(v any) (include, plain bool) {
 	if d, ok := v.(bson.Decimal128); ok {
-		text := d.String()
+		// Decimal128 keeps its scale and the sign of a zero, so "1.00" and "-0" read by value, not by text.
+		r, ok := new(big.Rat).SetString(d.String())
+		if !ok {
+			return false, false // NaN or an infinity
+		}
 
-		return text == "1", text == "0" || text == "1"
+		one := r.Cmp(big.NewRat(1, 1)) == 0
+
+		return one, one || r.Sign() == 0
 	}
 
 	rv := reflect.ValueOf(v)

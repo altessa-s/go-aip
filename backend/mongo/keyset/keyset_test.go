@@ -453,6 +453,25 @@ func TestProjectionCheckedAsEncoded(t *testing.T) {
 		}
 	}
 
+	scaledOne, err := bson.ParseDecimal128("1.00")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	scaledZero, err := bson.ParseDecimal128("-0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A scaled one keeps rank; a scaled or signed zero on an unrelated field only excludes it.
+	if err := check(bson.D{{Key: "rank", Value: scaledOne}, {Key: "_id", Value: 1}}, nil); err != nil {
+		t.Fatalf("Decimal128 1.00 on rank: %v", err)
+	}
+
+	if err := check(bson.D{{Key: "secret", Value: scaledZero}}, nil); err != nil {
+		t.Fatalf("Decimal128 -0.0 on an unrelated field: %v", err)
+	}
+
 	if got := check(bson.D{{Key: "rank", Value: bson.Decimal128{}}}, nil); !errors.Is(got, ErrProjection) {
 		t.Fatalf("Decimal128 0 on rank: got %v, want %v", got, ErrProjection)
 	}
