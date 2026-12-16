@@ -11,7 +11,7 @@ require (
 	github.com/altessa-s/go-aip/backend/mariadb v0.3.1
 	github.com/altessa-s/go-aip/backend/mongo v0.4.0
 	github.com/altessa-s/go-aip/backend/postgres v0.3.1
-	github.com/altessa-s/go-aip/backend/sqlbase v0.3.1
+	github.com/altessa-s/go-aip/backend/sqlbase v0.4.0
 	github.com/altessa-s/go-atlas-core v0.5.1
 	github.com/altessa-s/go-mongox v0.2.0
 	github.com/go-sql-driver/mysql v1.11.0
