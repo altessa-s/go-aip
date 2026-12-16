@@ -6,6 +6,7 @@ package keyset
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
@@ -415,6 +416,73 @@ func TestCheckProjectionAggregationSlice(t *testing.T) {
 			t.Logf("%v", p)
 			t.Fatal(err)
 		}
+	}
+}
+
+// The check reads the projection as encoded, not as Go values: what a registry or a default encoder makes of a value decides.
+func TestProjectionCheckedAsEncoded(t *testing.T) {
+	t.Parallel()
+
+	keys := []sortKey{{"rank", false}, {"_id", false}}
+
+	reg := bson.NewRegistry()
+	reg.RegisterTypeEncoder(reflect.TypeFor[float32](), bson.ValueEncoderFunc(func(_ bson.EncodeContext, vw bson.ValueWriter, _ reflect.Value) error {
+		return vw.WriteString("$other") // a field reference where a selector stood
+	}))
+
+	decimal2, err := bson.ParseDecimal128("2")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(p bson.D, r *bson.Registry) error {
+		e, err := encodeProjection(p, r, nil)
+		if err != nil {
+			return err
+		}
+
+		return checkProjection(e.selectors, keys)
+	}
+
+	for name, p := range map[string]bson.D{
+		"json.Number slice": {{Key: "tags", Value: bson.D{{Key: "$slice", Value: json.Number("2")}}}},
+		"Decimal128 slice":  {{Key: "tags", Value: bson.D{{Key: "$slice", Value: decimal2}}}},
+	} {
+		if err := check(p, nil); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+
+	if got := check(bson.D{{Key: "rank", Value: bson.Decimal128{}}}, nil); !errors.Is(got, ErrProjection) {
+		t.Fatalf("Decimal128 0 on rank: got %v, want %v", got, ErrProjection)
+	}
+
+	// float32(1) encodes as "$other" under reg, a computed rank: the Go value looks like an inclusion, the document is not.
+	if got := check(bson.D{{Key: "rank", Value: float32(1)}, {Key: "_id", Value: 1}}, reg); !errors.Is(got, ErrProjection) {
+		t.Fatalf("float32 encoded as an expression: got %v, want %v", got, ErrProjection)
+	}
+
+	if err := check(bson.D{{Key: "rank", Value: float32(1)}, {Key: "_id", Value: 1}}, nil); err != nil {
+		t.Fatalf("float32 under the default registry: %v", err)
+	}
+}
+
+// bson.DateTime and a named integer are not selectors, so a sort on _id refuses them where an int would pass.
+func TestCheckProjectionNamedSelectorOnSortKey(t *testing.T) {
+	t.Parallel()
+
+	type flag int64
+
+	keys := []sortKey{{"_id", false}}
+
+	for _, v := range []any{bson.DateTime(1), flag(1)} {
+		if got := checkProjection(bson.D{{Key: "_id", Value: v}}, keys); !errors.Is(got, ErrProjection) {
+			t.Fatalf("%T(1): got %v, want %v", v, got, ErrProjection)
+		}
+	}
+
+	if err := checkProjection(bson.D{{Key: "_id", Value: int64(1)}}, keys); err != nil {
+		t.Fatal(err)
 	}
 }
 

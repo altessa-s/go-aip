@@ -9,7 +9,6 @@ import (
 	"context"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -122,8 +121,8 @@ func TestFindPageTokenFromALaterBatch(t *testing.T) {
 	t.Parallel()
 
 	coll, finds := scripted(t, nil,
-		cursorReply(5, "firstBatch", bson.D{{Key: "_id", Value: int32(1)}, {Key: "rank", Value: int32(1)}}),
-		cursorReply(0, "nextBatch", bson.D{{Key: "_id", Value: int32(2)}, {Key: "rank", Value: int32(2)}}),
+		cursorReply(5, "firstBatch", bson.D{{Key: "_id", Value: int32(9)}, {Key: "rank", Value: int32(5)}}),
+		cursorReply(0, "nextBatch", bson.D{{Key: "_id", Value: int32(11)}, {Key: "rank", Value: int32(7)}}),
 		cursorReply(0, "firstBatch"),
 	)
 
@@ -145,7 +144,7 @@ func TestFindPageTokenFromALaterBatch(t *testing.T) {
 		t.Fatalf("got %d items and token %q, want one item and a token", len(page.Items), page.Next)
 	}
 
-	// The token resumes after the returned document (rank 1, _id 1), not after the look-ahead one.
+	// The token resumes after the returned document (rank 5, _id 9), not after the look-ahead one (rank 7, _id 11).
 	q.After = page.Next
 	if _, err = keyset.FindPage[bson.Raw](t.Context(), coll, signer, q); err != nil {
 		t.Fatal(err)
@@ -155,8 +154,15 @@ func TestFindPageTokenFromALaterBatch(t *testing.T) {
 		t.Fatalf("got %d find commands, want 2", len(*finds))
 	}
 
-	seek := (*finds)[1].Lookup("filter").String()
-	if !strings.Contains(seek, `"$numberInt":"1"`) || strings.Contains(seek, `"$numberInt":"2"`) {
-		t.Fatalf("seek predicate %s does not resume after rank 1, _id 1", seek)
+	want, err := bson.Marshal(bson.D{{Key: "$or", Value: bson.A{
+		bson.D{{Key: "rank", Value: bson.D{{Key: "$gt", Value: int32(5)}}}},
+		bson.D{{Key: "rank", Value: bson.D{{Key: "$eq", Value: int32(5)}}}, {Key: "_id", Value: bson.D{{Key: "$gt", Value: int32(9)}}}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := (*finds)[1].Lookup("filter").Document(); !bytes.Equal(got, want) {
+		t.Fatalf("seek predicate %v, want %v", got, bson.Raw(want))
 	}
 }

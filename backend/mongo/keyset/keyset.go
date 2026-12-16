@@ -111,9 +111,8 @@ type Query struct {
 	Sort bson.D
 	// TiebreakPath is the unique final sort path; empty uses "_id".
 	TiebreakPath string
-	// Projection limits the returned fields; it must keep the sort fields. The driver encodes it with the registry of the
-	// collection, and the check reads its selectors by their predeclared type, so a registry that re-encodes a predeclared integer
-	// is not supported.
+	// Projection limits the returned fields; it must keep the sort fields. It is encoded once with Registry and BSONOptions, the
+	// check reads the selectors of the encoded document, and the driver executes those bytes.
 	Projection bson.D
 	// Limit is the page size: DefaultPageSize when not positive, at
 	// most MaxPageSize.
@@ -180,7 +179,12 @@ func FindPage[T any](ctx context.Context, coll *mongo.Collection, codec pagetoke
 		return Page[T]{}, err
 	}
 
-	if err = checkProjection(q.Projection, keys); err != nil {
+	projection, err := encodeProjection(q.Projection, q.Registry, q.BSONOptions)
+	if err != nil {
+		return Page[T]{}, err
+	}
+
+	if err = checkProjection(projection.selectors, keys); err != nil {
 		return Page[T]{}, err
 	}
 
@@ -233,10 +237,9 @@ func FindPage[T any](ctx context.Context, coll *mongo.Collection, codec pagetoke
 
 	opts := options.Find().SetSort(executedFilter(sortRaw)).SetLimit(limit + 1).SetBatchSize(int32(limit + 1)) //nolint:gosec // limit <= MaxPageSize
 
-	if len(q.Projection) > 0 {
-		// The driver encodes the projection with the registry of the collection, as the caller's values expect (a registered
-		// $literal codec, for one); the check above reads those values by their predeclared type.
-		opts.SetProjection(q.Projection)
+	if projection.raw != nil {
+		// The checked bytes are the executed bytes: the check read the selectors the registry and options produced.
+		opts.SetProjection(executedFilter(projection.raw))
 	}
 
 	cur, err := coll.Find(ctx, predicate, opts)
@@ -341,6 +344,59 @@ func sortKeys(sort bson.D, tiebreakPath string) ([]sortKey, error) {
 	}
 
 	return append(keys, sortKey{field: tiebreakPath}), nil
+}
+
+// encodedProjection is a projection as BSON: raw is the encoded document and selectors reads it back with native BSON types.
+type encodedProjection struct {
+	raw       bson.Raw
+	selectors bson.D
+}
+
+// encodeProjection encodes projection with reg and opts, the settings the filter is encoded with, and reads the bytes back, so the
+// check sees what the server will see rather than the Go values.
+func encodeProjection(projection bson.D, reg *bson.Registry, opts *options.BSONOptions) (encodedProjection, error) {
+	if len(projection) == 0 {
+		return encodedProjection{}, nil
+	}
+
+	var buf bytes.Buffer
+
+	enc := bson.NewEncoder(bson.NewDocumentWriter(&buf))
+	if reg != nil {
+		enc.SetRegistry(reg)
+	}
+
+	if opts != nil {
+		for _, o := range []struct {
+			on    bool
+			apply func()
+		}{
+			{opts.ErrorOnInlineDuplicates, enc.ErrorOnInlineDuplicates},
+			{opts.IntMinSize, enc.IntMinSize},
+			{opts.NilByteSliceAsEmpty, enc.NilByteSliceAsEmpty},
+			{opts.NilMapAsEmpty, enc.NilMapAsEmpty},
+			{opts.NilSliceAsEmpty, enc.NilSliceAsEmpty},
+			{opts.OmitZeroStruct, enc.OmitZeroStruct},
+			{opts.OmitEmpty, enc.OmitEmpty},
+			{opts.StringifyMapKeysWithFmt, enc.StringifyMapKeysWithFmt},
+			{opts.UseJSONStructTags, enc.UseJSONStructTags},
+		} {
+			if o.on {
+				o.apply()
+			}
+		}
+	}
+
+	if err := enc.Encode(projection); err != nil {
+		return encodedProjection{}, operationError{"keyset: encode projection", err}
+	}
+
+	var selectors bson.D
+	if err := bson.Unmarshal(buf.Bytes(), &selectors); err != nil {
+		return encodedProjection{}, operationError{"keyset: read projection", err}
+	}
+
+	return encodedProjection{raw: buf.Bytes(), selectors: selectors}, nil
 }
 
 // checkProjection rejects a projection that would return a document without the stored value of a sort field: an entry that
@@ -456,6 +512,10 @@ func isSliceProjection(v any) bool {
 // element, such as ["$tags", 2], makes $slice an aggregation expression, which turns the projection into an inclusion one.
 func isSliceOperand(v any) bool {
 	isNumber := func(x any) bool {
+		if _, ok := x.(bson.Decimal128); ok {
+			return true
+		}
+
 		switch reflect.ValueOf(x).Kind() { //nolint:exhaustive // every other kind is not a number
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Float32, reflect.Float64:
@@ -475,6 +535,12 @@ func isSliceOperand(v any) bool {
 
 // plainProjection reports whether v is a plain inclusion or exclusion (plain), and which (include).
 func plainProjection(v any) (include, plain bool) {
+	if d, ok := v.(bson.Decimal128); ok {
+		text := d.String()
+
+		return text == "1", text == "0" || text == "1"
+	}
+
 	rv := reflect.ValueOf(v)
 
 	// A named type (bson.DateTime is an int64) may encode as something else, so only predeclared types select by value.
