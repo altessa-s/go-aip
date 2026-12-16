@@ -342,6 +342,31 @@ func TestCheckProjection(t *testing.T) {
 	}
 }
 
+// Any numeric selector the driver encodes as a number selects like the plain one, so a custom tie-breaker is checked against it.
+func TestCheckProjectionNumericKinds(t *testing.T) {
+	t.Parallel()
+
+	type flag int8
+
+	keys := []sortKey{{"identity.seq", false}}
+
+	for _, v := range []any{int8(1), int16(1), uint8(1), uint(1), float32(1), flag(1), true} {
+		if got := checkProjection(bson.D{{Key: "_id", Value: v}}, keys); !errors.Is(got, ErrProjection) {
+			t.Fatalf("_id: %T(1): got %v, want %v", v, got, ErrProjection)
+		}
+	}
+
+	for _, v := range []any{"$x", bson.D{{Key: "$literal", Value: 1}}} {
+		if got := checkProjection(bson.D{{Key: "_id", Value: v}}, keys); !errors.Is(got, ErrProjection) {
+			t.Fatalf("_id: %v: got %v, want %v", v, got, ErrProjection)
+		}
+	}
+
+	if err := checkProjection(bson.D{{Key: "identity.seq", Value: uint8(1)}}, keys); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCheckProjectionCompositeID(t *testing.T) {
 	t.Parallel()
 

@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -219,9 +220,16 @@ func FindPage[T any](ctx context.Context, coll *mongo.Collection, codec pagetoke
 	for _, k := range keys {
 		sort = append(sort, bson.E{Key: k.field, Value: sortDirection(k.desc)})
 	}
-	// One batch holds the whole page plus the look-ahead document, so a page
-	// beyond the server's default first batch (101) needs no getMore.
-	opts := options.Find().SetSort(sort).SetLimit(limit + 1).SetBatchSize(int32(limit + 1)) //nolint:gosec // limit <= MaxPageSize
+	// The batch size lets the first batch hold the whole page plus the look-ahead document, so a page beyond the server's default
+	// first batch (101) needs no getMore; the server also caps a batch by bytes, so the look-ahead can still arrive in a getMore.
+	// The sort goes to the driver as bytes encoded here, so a collection registry that reorders bson.D keys cannot change the
+	// order the seek predicate is built for.
+	sortRaw, err := bson.Marshal(sort)
+	if err != nil {
+		return Page[T]{}, operationError{"keyset: encode sort", err}
+	}
+
+	opts := options.Find().SetSort(executedFilter(sortRaw)).SetLimit(limit + 1).SetBatchSize(int32(limit + 1)) //nolint:gosec // limit <= MaxPageSize
 	if len(q.Projection) > 0 {
 		opts.SetProjection(q.Projection)
 	}
@@ -339,6 +347,12 @@ func sortKeys(sort bson.D, tiebreakPath string) ([]sortKey, error) {
 func checkProjection(projection bson.D, keys []sortKey) error {
 	for _, e := range projection {
 		path := strings.TrimSuffix(e.Key, ".$")
+
+		// A computed "_id" rewrites the identity the whole document is read by, even when no sort key is below it.
+		if _, plain := plainProjection(e.Value); path == idField && !plain {
+			return fmt.Errorf("%w: %q", ErrProjection, e.Key)
+		}
+
 		for _, k := range keys {
 			if !isRelatedPath(path, k.field) {
 				continue
@@ -434,17 +448,23 @@ func isSliceProjection(v any) bool {
 
 // plainProjection reports whether v is a plain inclusion or exclusion (plain), and which (include).
 func plainProjection(v any) (include, plain bool) {
-	switch x := v.(type) {
-	case bool:
-		return x, true
-	case int:
-		return x == 1, x == 0 || x == 1
-	case int32:
-		return x == 1, x == 0 || x == 1
-	case int64:
-		return x == 1, x == 0 || x == 1
-	case float64:
-		return x == 1, x == 0 || x == 1
+	rv := reflect.ValueOf(v)
+
+	switch rv.Kind() { //nolint:exhaustive // every other kind is not a plain selector
+	case reflect.Bool:
+		return rv.Bool(), true
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		n := rv.Int()
+
+		return n == 1, n == 0 || n == 1
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		n := rv.Uint()
+
+		return n == 1, n == 0 || n == 1
+	case reflect.Float32, reflect.Float64:
+		f := rv.Float()
+
+		return f == 1, f == 0 || f == 1
 	default:
 		return false, false
 	}

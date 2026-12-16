@@ -233,7 +233,7 @@ evaluator and every filter translator (PostgreSQL, MariaDB, ClickHouse, MongoDB,
 
 The live suites start each server with testcontainers-go and compare the rows it selects with the evaluator's selection over
 `filtertest.ConformanceRecords` (for MongoDB, the evaluator with the MongoDB profile), so a translator that renders a valid query with different
-semantics fails there. Each test skips when Docker does not answer.
+semantics fails there. A direct run skips each test when Docker does not answer; `make test-integration-docker` sets `AIP_INTEGRATION_STRICT=1` and fails instead.
 
 ## Modules
 

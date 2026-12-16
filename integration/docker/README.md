@@ -12,11 +12,11 @@ testcontainers-go, pgx, go-sql-driver/mysql and clickhouse-go stay out of the `g
 
 ## Running
 
-The tests build only with the `integration_docker` build tag and need a reachable Docker daemon (each test skips when Docker does not answer).
+The tests build only with the `integration_docker` build tag and need a reachable Docker daemon (a direct `go test` skips each test when Docker does not answer; `make test-integration-docker` and the release verification set `AIP_INTEGRATION_STRICT=1`, which fails them instead).
 
 ```sh
 make test-integration-docker                                           # from the repository root
-go -C integration/docker test -race -tags integration_docker ./...      # the same, by hand
+go -C integration/docker test -race -tags integration_docker ./...      # by hand; skips without Docker unless AIP_INTEGRATION_STRICT=1
 go -C integration/docker test -race -tags integration_docker ./mariadb/ # one backend
 ```
 

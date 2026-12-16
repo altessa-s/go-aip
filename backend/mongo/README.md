@@ -552,7 +552,7 @@ literal substring matching.
 
 `NewListEngine[D](coll, signer, schema, opts...)` is the MongoDB engine of the [`listing`](../../listing/README.md) contract (`listing.Engine[D,
 bson.D]`): `List(ctx, subject, req, scope)` compiles the request with the schema, translates its filter with the filter translator of this package, ANDs
-it with the caller's `scope` and reads one keyset page with a plain `find` (the sort, `limit` page size + 1, one batch), decoding the documents into
+it with the caller's `scope` and reads one keyset page with a plain `find` (the sort, `limit` page size + 1 and a batch size that holds the page with its look-ahead document; the server may still split it by bytes), decoding the documents into
 `D`. The page token carries the sort values of the last document as BSON, so native identity types (ObjectID, integers, strings) keep their BSON order,
 and is bound to subject, the parent, the schema's contract ID, the marshaled filter (scope included) and the sort. A `bson.M` or `map[string]any` of
 several entries in the scope or the filter, at any depth, is encoded as its entries in key order, since the driver encodes a map in an order that varies
