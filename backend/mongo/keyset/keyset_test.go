@@ -390,6 +390,34 @@ func TestCheckProjectionIDWithSlice(t *testing.T) {
 	}
 }
 
+// A $slice with a non-numeric operand is an aggregation expression: it computes the field and makes the projection an inclusion one.
+func TestCheckProjectionAggregationSlice(t *testing.T) {
+	t.Parallel()
+
+	keys := []sortKey{{"rank", false}, {"_id", false}}
+
+	for _, p := range []bson.D{
+		{{Key: "tags", Value: bson.D{{Key: "$slice", Value: bson.A{"$tags", 2}}}}},
+		{{Key: "tags", Value: bson.M{"$slice": bson.A{"$tags", 1, 2}}}},
+	} {
+		if got := checkProjection(p, keys); !errors.Is(got, ErrProjection) {
+			t.Logf("%v", p)
+			t.Fatalf("got %v, want %v", got, ErrProjection)
+		}
+	}
+
+	for _, p := range []bson.D{
+		{{Key: "tags", Value: bson.D{{Key: "$slice", Value: 2}}}},
+		{{Key: "tags", Value: bson.D{{Key: "$slice", Value: bson.A{1, 2}}}}},
+		{{Key: "tags", Value: bson.M{"$slice": []int32{-1, 3}}}},
+	} {
+		if err := checkProjection(p, keys); err != nil {
+			t.Logf("%v", p)
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestCheckProjectionCompositeID(t *testing.T) {
 	t.Parallel()
 

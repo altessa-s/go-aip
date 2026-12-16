@@ -111,7 +111,9 @@ type Query struct {
 	Sort bson.D
 	// TiebreakPath is the unique final sort path; empty uses "_id".
 	TiebreakPath string
-	// Projection limits the returned fields; it must keep the sort fields.
+	// Projection limits the returned fields; it must keep the sort fields. The driver encodes it with the registry of the
+	// collection, and the check reads its selectors by their predeclared type, so a registry that re-encodes a predeclared integer
+	// is not supported.
 	Projection bson.D
 	// Limit is the page size: DefaultPageSize when not positive, at
 	// most MaxPageSize.
@@ -232,13 +234,9 @@ func FindPage[T any](ctx context.Context, coll *mongo.Collection, codec pagetoke
 	opts := options.Find().SetSort(executedFilter(sortRaw)).SetLimit(limit + 1).SetBatchSize(int32(limit + 1)) //nolint:gosec // limit <= MaxPageSize
 
 	if len(q.Projection) > 0 {
-		// The checked projection is executed as the bytes it was checked as, whatever the collection registry would encode.
-		projRaw, projErr := bson.Marshal(q.Projection)
-		if projErr != nil {
-			return Page[T]{}, operationError{"keyset: encode projection", projErr}
-		}
-
-		opts.SetProjection(executedFilter(projRaw))
+		// The driver encodes the projection with the registry of the collection, as the caller's values expect (a registered
+		// $literal codec, for one); the check above reads those values by their predeclared type.
+		opts.SetProjection(q.Projection)
 	}
 
 	cur, err := coll.Find(ctx, predicate, opts)
@@ -444,14 +442,35 @@ func isInclusionProjection(projection bson.D) bool {
 func isSliceProjection(v any) bool {
 	switch x := v.(type) {
 	case bson.D:
-		return len(x) == 1 && x[0].Key == "$slice"
+		return len(x) == 1 && x[0].Key == "$slice" && isSliceOperand(x[0].Value)
 	case bson.M:
-		_, ok := x["$slice"]
+		operand, ok := x["$slice"]
 
-		return ok && len(x) == 1
+		return ok && len(x) == 1 && isSliceOperand(operand)
 	default:
 		return false
 	}
+}
+
+// isSliceOperand reports whether v is a find $slice operand: a number, or a [skip, limit] pair of numbers. An operand with any other
+// element, such as ["$tags", 2], makes $slice an aggregation expression, which turns the projection into an inclusion one.
+func isSliceOperand(v any) bool {
+	isNumber := func(x any) bool {
+		switch reflect.ValueOf(x).Kind() { //nolint:exhaustive // every other kind is not a number
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Float32, reflect.Float64:
+			return true
+		default:
+			return false
+		}
+	}
+
+	rv := reflect.ValueOf(v)
+	if rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array {
+		return rv.Len() == 2 && isNumber(rv.Index(0).Interface()) && isNumber(rv.Index(1).Interface())
+	}
+
+	return isNumber(v)
 }
 
 // plainProjection reports whether v is a plain inclusion or exclusion (plain), and which (include).
