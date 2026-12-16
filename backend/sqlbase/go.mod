@@ -5,7 +5,7 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	github.com/altessa-s/go-aip v0.3.1
+	github.com/altessa-s/go-aip v0.4.0
 	github.com/altessa-s/go-aip/backend/clickhouse v0.3.1
 	github.com/altessa-s/go-aip/backend/mariadb v0.3.1
 	github.com/altessa-s/go-aip/backend/postgres v0.3.1
