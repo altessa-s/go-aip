@@ -534,16 +534,34 @@ func isSliceOperand(v any) bool {
 	return isNumber(v)
 }
 
-// maxDecimal128Coefficient is the largest canonical Decimal128 coefficient, 10^34 - 1.
-var maxDecimal128Coefficient = new(big.Int).Sub(new(big.Int).Exp(big.NewInt(10), big.NewInt(34), nil), big.NewInt(1))
+// maxDecimal128Coefficient is the largest canonical Decimal128 coefficient, 10^34 - 1 (34 nines).
+var maxDecimal128Coefficient, _ = new(big.Int).SetString("9999999999999999999999999999999999", decimalBase)
+
+// decimalBase is the base the digits of a Decimal128 coefficient are read in.
+const decimalBase = 10
+
+// decimal128Canonical reports whether d is a finite Decimal128 in canonical form. The combination bits 62-61 of the high word set
+// to 11 are noncanonical for a finite value, and a coefficient beyond 34 digits is too: MongoDB reads both as zero while the driver
+// formats them as another number.
+func decimal128Canonical(d bson.Decimal128) bool {
+	const combinationShift, combinationMask = 61, 3 // bits 62-61 of the high word
+
+	high, _ := d.GetBytes()
+	if high>>combinationShift&combinationMask == combinationMask {
+		return false
+	}
+
+	coef, _, err := d.BigInt()
+
+	return err == nil && coef.CmpAbs(maxDecimal128Coefficient) <= 0
+}
 
 // plainProjection reports whether v is a plain inclusion or exclusion (plain), and which (include).
 func plainProjection(v any) (include, plain bool) {
 	if d, ok := v.(bson.Decimal128); ok {
-		// Decimal128 keeps its scale and the sign of a zero, so "1.00" and "-0" read by value, not by text. A coefficient beyond 34
-		// digits is noncanonical: MongoDB reads it as zero while its text may read as one, so it selects nothing plain.
-		coef, _, err := d.BigInt()
-		if err != nil || coef.CmpAbs(maxDecimal128Coefficient) > 0 {
+		// Decimal128 keeps its scale and the sign of a zero, so "1.00" and "-0" read by value, not by text; a noncanonical
+		// encoding selects nothing plain.
+		if !decimal128Canonical(d) {
 			return false, false
 		}
 

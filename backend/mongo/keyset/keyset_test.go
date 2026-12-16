@@ -477,6 +477,12 @@ func TestProjectionCheckedAsEncoded(t *testing.T) {
 		t.Fatalf("noncanonical Decimal128 on rank: got %v, want %v", got, ErrProjection)
 	}
 
+	// The combination bits 11 on a finite value are noncanonical and read as a zero coefficient; on _id with a custom tie-breaker
+	// that must not pass as an exclusion that leaves the identity alone.
+	if got := checkProjection(bson.D{{Key: "_id", Value: bson.NewDecimal128(0x6c10000000000000, 0)}}, []sortKey{{"identity.seq", false}}); !errors.Is(got, ErrProjection) {
+		t.Fatalf("noncanonical Decimal128 on _id: got %v, want %v", got, ErrProjection)
+	}
+
 	if got := check(bson.D{{Key: "rank", Value: bson.Decimal128{}}}, nil); !errors.Is(got, ErrProjection) {
 		t.Fatalf("Decimal128 0 on rank: got %v, want %v", got, ErrProjection)
 	}
