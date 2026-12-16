@@ -534,10 +534,19 @@ func isSliceOperand(v any) bool {
 	return isNumber(v)
 }
 
+// maxDecimal128Coefficient is the largest canonical Decimal128 coefficient, 10^34 - 1.
+var maxDecimal128Coefficient = new(big.Int).Sub(new(big.Int).Exp(big.NewInt(10), big.NewInt(34), nil), big.NewInt(1))
+
 // plainProjection reports whether v is a plain inclusion or exclusion (plain), and which (include).
 func plainProjection(v any) (include, plain bool) {
 	if d, ok := v.(bson.Decimal128); ok {
-		// Decimal128 keeps its scale and the sign of a zero, so "1.00" and "-0" read by value, not by text.
+		// Decimal128 keeps its scale and the sign of a zero, so "1.00" and "-0" read by value, not by text. A coefficient beyond 34
+		// digits is noncanonical: MongoDB reads it as zero while its text may read as one, so it selects nothing plain.
+		coef, _, err := d.BigInt()
+		if err != nil || coef.CmpAbs(maxDecimal128Coefficient) > 0 {
+			return false, false
+		}
+
 		r, ok := new(big.Rat).SetString(d.String())
 		if !ok {
 			return false, false // NaN or an infinity

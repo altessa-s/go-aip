@@ -472,6 +472,11 @@ func TestProjectionCheckedAsEncoded(t *testing.T) {
 		t.Fatalf("Decimal128 -0.0 on an unrelated field: %v", err)
 	}
 
+	// A coefficient of 10^34 with exponent -34 is noncanonical: MongoDB reads it as zero, so it cannot keep rank.
+	if got := check(bson.D{{Key: "rank", Value: bson.NewDecimal128(0x2ffded09bead87c0, 0x378d8e6400000000)}}, nil); !errors.Is(got, ErrProjection) {
+		t.Fatalf("noncanonical Decimal128 on rank: got %v, want %v", got, ErrProjection)
+	}
+
 	if got := check(bson.D{{Key: "rank", Value: bson.Decimal128{}}}, nil); !errors.Is(got, ErrProjection) {
 		t.Fatalf("Decimal128 0 on rank: got %v, want %v", got, ErrProjection)
 	}
