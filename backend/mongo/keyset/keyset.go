@@ -153,8 +153,8 @@ type sortKey struct {
 // nil codec reads a single page and issues no Next token; a page token then
 // fails with [ErrTokensRequired]. Every document must hold a comparable
 // scalar of one BSON type in each sort field (see [ErrMissingKey]): a document
-// with a null or missing sort value is not skipped, but a page that ends on it
-// fails. A projection that drops a sort field fails with [ErrProjection] before
+// with a null or missing sort value is not skipped, but a page that has to issue a
+// continuation from it fails; a last page or a read without a codec issues none. A projection that drops a sort field fails with [ErrProjection] before
 // the query. An index on the sort fields keeps each page a range scan. Continuation is
 // keyset-based, not a snapshot: documents inserted ahead of the position
 // appear on later pages. Documents are decoded with the collection's
@@ -230,8 +230,15 @@ func FindPage[T any](ctx context.Context, coll *mongo.Collection, codec pagetoke
 	}
 
 	opts := options.Find().SetSort(executedFilter(sortRaw)).SetLimit(limit + 1).SetBatchSize(int32(limit + 1)) //nolint:gosec // limit <= MaxPageSize
+
 	if len(q.Projection) > 0 {
-		opts.SetProjection(q.Projection)
+		// The checked projection is executed as the bytes it was checked as, whatever the collection registry would encode.
+		projRaw, projErr := bson.Marshal(q.Projection)
+		if projErr != nil {
+			return Page[T]{}, operationError{"keyset: encode projection", projErr}
+		}
+
+		opts.SetProjection(executedFilter(projRaw))
 	}
 
 	cur, err := coll.Find(ctx, predicate, opts)
@@ -404,11 +411,13 @@ func isRelatedPath(path, field string) bool {
 // isInclusionProjection reports whether MongoDB returns only the fields projection names: it holds an entry other than "_id"
 // that is not a plain exclusion or a $slice, or holds "_id" alone, included.
 func isInclusionProjection(projection bson.D) bool {
-	others := false
+	others, onlySlices, idIncluded := false, true, false
 
 	for _, e := range projection {
 		include, plain := plainProjection(e.Value)
 		if e.Key == idField {
+			idIncluded = plain && include
+
 			continue
 		}
 
@@ -417,19 +426,18 @@ func isInclusionProjection(projection bson.D) bool {
 		if (plain && include) || (!plain && !isSliceProjection(e.Value)) {
 			return true
 		}
-	}
 
-	if others {
-		return false
-	}
-
-	for _, e := range projection {
-		if include, plain := plainProjection(e.Value); plain && include {
-			return true
+		if !isSliceProjection(e.Value) {
+			onlySlices = false
 		}
 	}
 
-	return false
+	if others {
+		// An explicit "_id" inclusion beside nothing but $slice entries makes the projection an inclusion one.
+		return idIncluded && onlySlices
+	}
+
+	return idIncluded
 }
 
 // isSliceProjection reports whether v is a {$slice: …} projection, which returns the other fields.
@@ -449,6 +457,11 @@ func isSliceProjection(v any) bool {
 // plainProjection reports whether v is a plain inclusion or exclusion (plain), and which (include).
 func plainProjection(v any) (include, plain bool) {
 	rv := reflect.ValueOf(v)
+
+	// A named type (bson.DateTime is an int64) may encode as something else, so only predeclared types select by value.
+	if rv.IsValid() && rv.Type().PkgPath() != "" {
+		return false, false
+	}
 
 	switch rv.Kind() { //nolint:exhaustive // every other kind is not a plain selector
 	case reflect.Bool:

@@ -350,7 +350,7 @@ func TestCheckProjectionNumericKinds(t *testing.T) {
 
 	keys := []sortKey{{"identity.seq", false}}
 
-	for _, v := range []any{int8(1), int16(1), uint8(1), uint(1), float32(1), flag(1), true} {
+	for _, v := range []any{int8(1), int16(1), uint8(1), uint(1), float32(1), flag(1), true, bson.DateTime(1)} {
 		if got := checkProjection(bson.D{{Key: "_id", Value: v}}, keys); !errors.Is(got, ErrProjection) {
 			t.Fatalf("_id: %T(1): got %v, want %v", v, got, ErrProjection)
 		}
@@ -364,6 +364,29 @@ func TestCheckProjectionNumericKinds(t *testing.T) {
 
 	if err := checkProjection(bson.D{{Key: "identity.seq", Value: uint8(1)}}, keys); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// An explicit _id inclusion beside only $slice entries is an inclusion projection, which drops every sort field it does not name.
+func TestCheckProjectionIDWithSlice(t *testing.T) {
+	t.Parallel()
+
+	keys := []sortKey{{"rank", false}, {"_id", false}}
+	slice := bson.D{{Key: "$slice", Value: 2}}
+
+	if got := checkProjection(bson.D{{Key: "_id", Value: 1}, {Key: "tags", Value: slice}}, keys); !errors.Is(got, ErrProjection) {
+		t.Fatalf("got %v, want %v", got, ErrProjection)
+	}
+
+	for _, p := range []bson.D{
+		{{Key: "tags", Value: slice}},
+		{{Key: "tags", Value: slice}, {Key: "secret", Value: 0}},
+		{{Key: "_id", Value: 1}, {Key: "rank", Value: 1}, {Key: "tags", Value: slice}},
+	} {
+		if err := checkProjection(p, keys); err != nil {
+			t.Logf("%v", p)
+			t.Fatal(err)
+		}
 	}
 }
 

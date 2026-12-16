@@ -27,7 +27,7 @@ Set `Query.Registry` and `Query.BSONOptions` to the effective encoding settings.
 nil signer a single page can be read.
 
 Every document needs a scalar of one BSON type in each sort field. A document whose sort field is null or missing is never skipped: it sorts
-first in an ascending and last in a descending sort, and a page that ends on it fails with ErrMissingKey.
+first in an ascending and last in a descending sort, and a page that ends on it fails with ErrMissingKey when a continuation is issued: the last page of a result and a read without a signer issue no position, so they succeed.
 
 ## Errors
 

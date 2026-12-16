@@ -9,6 +9,7 @@ import (
 	"context"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,9 +121,10 @@ func TestFindSendsTheSortInKeyOrder(t *testing.T) {
 func TestFindPageTokenFromALaterBatch(t *testing.T) {
 	t.Parallel()
 
-	coll, _ := scripted(t, nil,
+	coll, finds := scripted(t, nil,
 		cursorReply(5, "firstBatch", bson.D{{Key: "_id", Value: int32(1)}, {Key: "rank", Value: int32(1)}}),
 		cursorReply(0, "nextBatch", bson.D{{Key: "_id", Value: int32(2)}, {Key: "rank", Value: int32(2)}}),
+		cursorReply(0, "firstBatch"),
 	)
 
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -132,12 +134,29 @@ func TestFindPageTokenFromALaterBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err := keyset.FindPage[bson.Raw](t.Context(), coll, signer, keyset.Query{Sort: bson.D{{Key: "rank", Value: 1}}, Limit: 1, Subject: "fixture-reader"})
+	q := keyset.Query{Sort: bson.D{{Key: "rank", Value: 1}}, Limit: 1, Subject: "fixture-reader"}
+
+	page, err := keyset.FindPage[bson.Raw](t.Context(), coll, signer, q)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if len(page.Items) != 1 || page.Next == "" {
 		t.Fatalf("got %d items and token %q, want one item and a token", len(page.Items), page.Next)
+	}
+
+	// The token resumes after the returned document (rank 1, _id 1), not after the look-ahead one.
+	q.After = page.Next
+	if _, err = keyset.FindPage[bson.Raw](t.Context(), coll, signer, q); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(*finds) != 2 {
+		t.Fatalf("got %d find commands, want 2", len(*finds))
+	}
+
+	seek := (*finds)[1].Lookup("filter").String()
+	if !strings.Contains(seek, `"$numberInt":"1"`) || strings.Contains(seek, `"$numberInt":"2"`) {
+		t.Fatalf("seek predicate %s does not resume after rank 1, _id 1", seek)
 	}
 }
