@@ -83,7 +83,7 @@ root change that breaks a released sub-module fails the check. The Makefile vari
 accepted, pinned to the tagged commit as `<tag>@<commit>`. Sub-modules must not import the root module's `internal` packages, which a consumer's
 newer root release may change.
 
-In this repository `NESTED_BUILD_ACCEPT` is empty in the steady state: every released tag of a checked sub-module must build against the root. While the move of `decimal128` to go-atlas-core is released, the Makefile pins the two `v0.3.1` tags (`backend/sqlbase`, `backend/mongo`) that still import it; the commit after their replacement release removes the entries.
+In this repository `NESTED_BUILD_ACCEPT` is empty: every released tag of a checked sub-module must build against the root.
 
 `make ci` and the `lint` job of [`ci.yml`](../workflows/ci.yml) run it through `make nested-build-check` in every repository; with an empty
 `NESTED_CHECK_MODULES` it prints "no nested modules" and exits successfully.
