@@ -75,6 +75,8 @@ func TestListEngineConformance(t *testing.T) {
 		storeWidgets(t, db, table, items)
 
 		l, err := clickhouse.NewListEngine[listingtest.Widget](db, codec, s, table, widgetColumns, widgetDest,
+			// Concurrent queries can exceed the production default under CPU emulation.
+			sqlbase.WithListMaxTime(time.Minute),
 			sqlbase.WithListColumns(map[string]string{"createTime": "created_at"}))
 		require.NoError(t, err)
 		require.NoError(t, l.EnsureIndexes(t.Context(), db), "the table follows the listing storage contract")

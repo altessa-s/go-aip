@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/wait"
 
 	_ "github.com/ClickHouse/clickhouse-go/v2" // registers the "clickhouse" database/sql driver
 	_ "github.com/jackc/pgx/v5/stdlib"         // registers the "pgx" database/sql driver
@@ -111,6 +112,10 @@ var clickhouse = &engine{
 		ctr, err := tcclickhouse.Run(ctx, ClickHouseImage,
 			tcclickhouse.WithDatabase(adminDB), tcclickhouse.WithUsername(user), tcclickhouse.WithPassword(password),
 			testcontainers.WithEnv(map[string]string{"TZ": "UTC"}),
+			// Allow slow hosts the full startup budget for both the outer wait and its HTTP probe.
+			testcontainers.WithWaitStrategyAndDeadline(startTimeout,
+				wait.ForHTTP("/").WithPort("8123/tcp").WithStartupTimeout(startTimeout),
+			),
 		)
 		if ctr == nil {
 			return nil, "", err
