@@ -20,8 +20,8 @@ github.com/altessa-s/go-atlas-core v0.5.2 h1:XbD1JW0Cw2KQr7pe1F1h5pftzVPmFRSW+S/
 github.com/altessa-s/go-atlas-core v0.5.2/go.mod h1:u16VWuNmWFD4V4QLohjxs17FsIPsrD1f3RWctrgev8g=
 github.com/altessa-s/go-atlas-core/types/decimal128 v0.5.2 h1:8pEhZzpSZPp4f4joP+i48BIzBxHdVcvfqna5pv8U3PU=
 github.com/altessa-s/go-atlas-core/types/decimal128 v0.5.2/go.mod h1:oLhvzXFlLnkQy2kxrcInQOOMPNjXcB+CX0LQX5zs1uQ=
-github.com/altessa-s/go-kryptos v0.2.2 h1:mipam0xtferDupj014sMCgW2+xkS5DngvYPeAGFuzPA=
-github.com/altessa-s/go-kryptos v0.2.2/go.mod h1:goql4nENYx2vAiSwlF76egKdv6LJp2isIWTOBoENYts=
+github.com/altessa-s/go-kryptos v0.2.3 h1:/cHXNj1ilBvKbyoQVgBRqlfGfFFou7o5fZBI2svDwME=
+github.com/altessa-s/go-kryptos v0.2.3/go.mod h1:goql4nENYx2vAiSwlF76egKdv6LJp2isIWTOBoENYts=
 github.com/altessa-s/go-mongox v0.2.1 h1:DbKvn5k5ky3FW/H7pC6V0CXkOecCcWc+HnG6Sqz8Aqk=
 github.com/altessa-s/go-mongox v0.2.1/go.mod h1:ro/9kmzeIcItDDIYFSkcjF99AR9zr9NNv/FkJQMt9hk=
 github.com/andybalholm/brotli v1.2.7 h1:UgafRPGMam5ySHfRkhthMqOFA6IFoeF3D7mWIDLjG5A=

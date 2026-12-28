@@ -35,7 +35,7 @@ require (
 	github.com/ClickHouse/ch-go v0.75.0 // indirect
 	github.com/Microsoft/go-winio v0.6.2 // indirect
 	github.com/altessa-s/go-atlas-core/types/decimal128 v0.5.2 // indirect
-	github.com/altessa-s/go-kryptos v0.2.2 // indirect
+	github.com/altessa-s/go-kryptos v0.2.3 // indirect
 	github.com/andybalholm/brotli v1.2.7 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
